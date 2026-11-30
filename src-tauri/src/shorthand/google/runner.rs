@@ -14,6 +14,11 @@
 //! the same way, and hands core its id (`--google-document`, in the core
 //! release after 0.24.4), so core writes into the doc's one tab instead of adding a tab.
 //!
+//! With a daily or weekly rollover (`rollover::GoogleDocsRollover`), or
+//! when the `continue_notes_doc` shortcut armed this meeting, the app picks
+//! or makes the doc and hands core its id with `--google-tab-in` (core
+//! 0.25.1), so core adds the meeting's tab there. See `rollover.rs`.
+//!
 //! When Meeting mode's "Save transcripts" setting is on, core also gets
 //! `--google-transcript` and keeps the transcript in a "Transcript" tab: a
 //! child of the meeting's tab, or a top-level tab in a meeting's own doc.
@@ -30,7 +35,8 @@ use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter};
 
-use super::{GoogleDocsLayout, NotesTarget};
+use super::rollover::{self, KnownDoc, Plan};
+use super::NotesTarget;
 use crate::shorthand::mode::Mode;
 
 const ENGINE_NAME: &str = "shorthand-notes";
@@ -241,13 +247,24 @@ fn title_prefix(mode: Mode) -> &'static str {
     }
 }
 
+/// Which doc core writes to when it is not the connected one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CoreDocument<'a> {
+    /// A doc made for this meeting alone: core writes its first tab.
+    Own(&'a str),
+    /// A doc meetings share: core adds this meeting's tab to it, under the
+    /// week's tab ("Nov 30 – Dec 6") when `week` is set, and then names it
+    /// "Mon 11-30 - <title>" rather than "2026-11-30 - <title>".
+    TabIn { id: &'a str, week: Option<&'a str> },
+}
+
 #[allow(clippy::too_many_arguments)]
 fn capture_args(
     folder: &Path,
     note: &str,
     app_exe: &Path,
     agent_args: &[String],
-    own_document: Option<&str>,
+    document: Option<CoreDocument>,
     save_transcript: bool,
     mode: Mode,
     guidance_file: Option<&Path>,
@@ -262,8 +279,16 @@ fn capture_args(
         "--sink".into(),
         "google".into(),
     ];
-    if let Some(document) = own_document {
-        args.push(format!("--google-document={document}"));
+    match document {
+        Some(CoreDocument::Own(id)) => args.push(format!("--google-document={id}")),
+        Some(CoreDocument::TabIn { id, week }) => {
+            args.push(format!("--google-tab-in={id}"));
+            if let Some(week) = week {
+                args.push(format!("--google-tab-under={week}"));
+                args.push("--google-tab-title-style=weekday".into());
+            }
+        }
+        None => {}
     }
     if save_transcript {
         args.push("--google-transcript".into());
@@ -364,24 +389,39 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
     };
     let fallback_title = format!("{} {}", title_prefix(mode), started.format("%Y-%m-%d %H%M"));
 
-    let layout = crate::settings::get_settings(app).google_docs_layout;
+    let settings = crate::settings::get_settings(app);
     let saved = super::credentials::credentials_path()
         .ok()
         .and_then(|path| super::credentials::read(&path));
-    let connected = saved.as_ref().is_some_and(|c| match layout {
-        GoogleDocsLayout::TabPerMeeting => c.document_id.is_some(),
-        GoogleDocsLayout::DocPerMeeting => c.folder_id.is_some(),
+    let state_path = crate::portable::app_data_dir(app)
+        .ok()
+        .map(|dir| rollover::state_path(&dir));
+    let mut state = state_path
+        .as_deref()
+        .map(rollover::read)
+        .unwrap_or_default();
+    // Taken whether or not this meeting gets going: the press was for it.
+    let continuing = rollover::take_continue();
+    let plan = rollover::plan(
+        settings.google_docs_layout,
+        settings.google_docs_rollover,
+        started.date_naive(),
+        continuing,
+        &state,
+        saved.as_ref().and_then(|c| c.folder_id.as_deref()),
+    );
+    let connected = saved.as_ref().is_some_and(|c| match &plan {
+        Plan::ConnectedDoc => c.document_id.is_some(),
+        Plan::NewMeetingDoc | Plan::NewPeriodDoc { .. } => c.folder_id.is_some(),
+        Plan::TabIn(_) => true,
     });
     let Some(saved) = saved.filter(|_| connected) else {
         return fail(
             fallback_title,
-            match layout {
-                GoogleDocsLayout::TabPerMeeting => {
-                    "Google Docs isn't connected. Connect it in Settings, Notes."
-                }
-                GoogleDocsLayout::DocPerMeeting => {
-                    "The meeting notes folder isn't set up. Set it up in Settings, Notes."
-                }
+            if plan.needs_folder() {
+                "The meeting notes folder isn't set up. Set it up in Settings, Notes."
+            } else {
+                "Google Docs isn't connected. Connect it in Settings, Notes."
             }
             .into(),
         );
@@ -432,27 +472,67 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
         },
     );
 
-    let own_document = match (layout, saved.folder_id.as_deref()) {
-        (GoogleDocsLayout::DocPerMeeting, Some(folder_id)) => {
+    let folder_id = saved.folder_id.as_deref().unwrap_or_default();
+    let (own_document, tab_in) = match plan {
+        Plan::ConnectedDoc => (None, None),
+        Plan::NewMeetingDoc => {
             match tauri::async_runtime::block_on(create_meeting_doc(app, &saved, folder_id, &title))
             {
-                Ok(id) => Some(id),
+                Ok(id) => (Some(id), None),
                 Err(message) => return fail(title, message),
             }
         }
-        _ => None,
+        Plan::TabIn(doc) => (None, Some(doc)),
+        Plan::NewPeriodDoc { key, name } => {
+            // shortcut: the new doc keeps Drive's empty first tab ahead of
+            // the meetings' tabs; deleting it needs a DeleteTabRequest
+            // round trip, worth adding if users find it confusing.
+            match tauri::async_runtime::block_on(create_meeting_doc(app, &saved, folder_id, &name))
+            {
+                Ok(id) => {
+                    state.period = Some(rollover::PeriodDoc {
+                        key,
+                        folder_id: folder_id.to_string(),
+                        document_id: id.clone(),
+                    });
+                    let doc = KnownDoc {
+                        document_id: id,
+                        name: Some(name),
+                    };
+                    (None, Some(doc))
+                }
+                Err(message) => return fail(title, message),
+            }
+        }
     };
-    // A meeting's own doc is named for the meeting; the connected doc keeps
-    // the name it had in Drive at sign-in, and the meeting goes in a new tab.
-    let shown = match (&own_document, saved.document_id.as_deref()) {
-        (Some(id), _) => Some(ShownDestination::show(app, Some(title.clone()), id)),
-        (None, Some(id)) => Some(ShownDestination::show(
-            app,
+    // A meeting's own doc is named for the meeting; a shared doc keeps its
+    // name, and the meeting goes in a new tab.
+    let (shown_id, shown_name) = match (&own_document, &tab_in, saved.document_id.as_deref()) {
+        (Some(id), _, _) => (Some(id.clone()), Some(title.clone())),
+        (None, Some(doc), _) => (Some(doc.document_id.clone()), doc.name.clone()),
+        (None, None, Some(id)) => (
+            Some(id.to_string()),
             super::connected_document_name(app, id),
-            id,
-        )),
-        (None, None) => None,
+        ),
+        (None, None, None) => (None, None),
     };
+    let shown = shown_id
+        .as_deref()
+        .map(|id| ShownDestination::show(app, shown_name.clone(), id));
+    // What the continue shortcut goes back to next time.
+    state.last = shown_id.map(|document_id| KnownDoc {
+        document_id,
+        name: shown_name,
+    });
+    let save_state = |state: &rollover::RolloverState| {
+        if let Some(path) = &state_path {
+            if let Err(e) = rollover::write(path, state) {
+                log::warn!("Google Docs notes: couldn't save which doc was used: {e}");
+            }
+        }
+    };
+    save_state(&state);
+    super::notify_status_changed(app);
     log::info!(
         "Google Docs notes for {title}: doc ready after {} ms",
         (chrono::Local::now() - started).num_milliseconds()
@@ -481,6 +561,12 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
         Ok(path) => path,
         Err(message) => return fail(title, message),
     };
+    // Weekly docs group meetings under a tab per week. A continued meeting
+    // in a weekly setup goes under its own week's tab in that doc too, so
+    // the doc keeps one shape.
+    let week = (settings.google_docs_layout == super::GoogleDocsLayout::TabPerMeeting
+        && settings.google_docs_rollover == rollover::GoogleDocsRollover::Weekly)
+        .then(|| rollover::week_tab_title(started.date_naive()));
     let child = engine
         .command()
         .args(capture_args(
@@ -488,7 +574,14 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
             &note,
             &app_exe,
             &agent_args,
-            own_document.as_deref(),
+            match (&own_document, &tab_in) {
+                (Some(id), _) => Some(CoreDocument::Own(id)),
+                (None, Some(doc)) => Some(CoreDocument::TabIn {
+                    id: &doc.document_id,
+                    week: week.as_deref(),
+                }),
+                (None, None) => None,
+            },
             // Meeting mode's "Save transcripts" setting: the transcript also
             // goes in the doc, in a "Transcript" tab.
             crate::settings::get_settings(app).save_transcripts,
@@ -521,8 +614,14 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
                         log::warn!(
                             "Google Docs notes for {title}: couldn't rename the doc: {message}"
                         );
-                    } else if let Some(shown) = &shown {
-                        shown.rename(name);
+                    } else {
+                        if let Some(shown) = &shown {
+                            shown.rename(name);
+                        }
+                        if let Some(last) = state.last.as_mut().filter(|l| l.document_id == id) {
+                            last.name = Some(name.to_string());
+                        }
+                        save_state(&state);
                     }
                 }
                 set_last_run(
@@ -696,7 +795,7 @@ mod tests {
             "Meeting.md",
             Path::new("/app/shorthand"),
             &[],
-            Some("meeting-doc"),
+            Some(CoreDocument::Own("meeting-doc")),
             false,
             Mode::Meeting,
             None,
@@ -707,13 +806,57 @@ mod tests {
     }
 
     #[test]
+    fn a_shared_doc_the_app_picked_gets_the_meetings_tab() {
+        let args = capture_args(
+            Path::new("/notes"),
+            "Meeting.md",
+            Path::new("/app/shorthand"),
+            &[],
+            Some(CoreDocument::TabIn {
+                id: "daily-doc",
+                week: None,
+            }),
+            true,
+            Mode::Meeting,
+            None,
+        );
+        let joined = args.join(" ");
+        assert!(joined.contains("--sink google --google-tab-in=daily-doc --google-transcript"));
+        assert!(!joined.contains("--google-document"));
+        // The daily doc keeps core's default "2026-11-30 - <title>" names.
+        assert!(!joined.contains("--google-tab-under"));
+        assert!(!joined.contains("--google-tab-title-style"));
+    }
+
+    #[test]
+    fn a_weekly_doc_nests_the_meeting_under_its_week_and_names_it_by_day() {
+        let args = capture_args(
+            Path::new("/notes"),
+            "Meeting.md",
+            Path::new("/app/shorthand"),
+            &[],
+            Some(CoreDocument::TabIn {
+                id: "weekly-doc",
+                week: Some("Nov 30 – Dec 6"),
+            }),
+            false,
+            Mode::Meeting,
+            None,
+        );
+        // One argument each, so the week's spaces reach core intact.
+        assert!(args.contains(&"--google-tab-in=weekly-doc".to_string()));
+        assert!(args.contains(&"--google-tab-under=Nov 30 – Dec 6".to_string()));
+        assert!(args.contains(&"--google-tab-title-style=weekday".to_string()));
+    }
+
+    #[test]
     fn saving_transcripts_puts_the_transcript_in_the_doc_too() {
         let args = capture_args(
             Path::new("/notes"),
             "Meeting.md",
             Path::new("/app/shorthand"),
             &[],
-            Some("meeting-doc"),
+            Some(CoreDocument::Own("meeting-doc")),
             true,
             Mode::Meeting,
             None,

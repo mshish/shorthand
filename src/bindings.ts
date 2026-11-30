@@ -795,9 +795,53 @@ async changeGoogleDocsLayoutSetting(layout: GoogleDocsLayout) : Promise<Result<G
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Saves when "a tab per meeting" starts a new doc, then, for daily or
+ * weekly, makes the folder those docs go in, as the layout setting does.
+ */
+async changeGoogleDocsRolloverSetting(rollover: GoogleDocsRollover) : Promise<Result<GoogleDocsStatus, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_google_docs_rollover_setting", { rollover }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async changeNotesTargetSetting(target: NotesTarget) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("change_notes_target_setting", { target }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Advanced: the client ID of the user's own OAuth client. Blank clears it,
+ * which goes back to the built-in client.
+ */
+async changeGoogleOauthClientIdSetting(clientId: string) : Promise<Result<GoogleDocsStatus, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_google_oauth_client_id_setting", { clientId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Advanced: the secret of the user's own OAuth client, kept in the OS
+ * keyring like every other secret the app holds.
+ */
+async setGoogleOauthClientSecret(secret: string) : Promise<Result<GoogleDocsStatus, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_google_oauth_client_secret", { secret }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async clearGoogleOauthClientSecret() : Promise<Result<GoogleDocsStatus, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("clear_google_oauth_client_secret") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -882,38 +926,6 @@ async changeNotesPromptSelection(assisted: boolean, id: string | null) : Promise
 async defaultNotesPrompt(assisted: boolean) : Promise<Result<string, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("default_notes_prompt", { assisted }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Advanced: the client ID of the user's own OAuth client. Blank clears it,
- * which goes back to the built-in client.
- */
-async changeGoogleOauthClientIdSetting(clientId: string) : Promise<Result<GoogleDocsStatus, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("change_google_oauth_client_id_setting", { clientId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Advanced: the secret of the user's own OAuth client, kept in the OS
- * keyring like every other secret the app holds.
- */
-async setGoogleOauthClientSecret(secret: string) : Promise<Result<GoogleDocsStatus, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("set_google_oauth_client_secret", { secret }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async clearGoogleOauthClientSecret() : Promise<Result<GoogleDocsStatus, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("clear_google_oauth_client_secret") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1623,6 +1635,11 @@ google_notes_agent?: NotesAgent;
  */
 google_docs_layout?: GoogleDocsLayout; 
 /**
+ * Fork: when "a tab per meeting" starts a new doc. See
+ * `shorthand::google::rollover`.
+ */
+google_docs_rollover?: GoogleDocsRollover; 
+/**
  * Fork: the user's own note-taking prompts for the Google Docs note
  * taker. The built-in Default prompt is the notes engine's own and is
  * never stored here. See `shorthand::google::notes_prompts`.
@@ -1753,6 +1770,15 @@ post_process_model: string | null }
  * meeting in the "Shorthand Meeting Notes" folder.
  */
 export type GoogleDocsLayout = "tab_per_meeting" | "doc_per_meeting"
+/**
+ * When "a tab per meeting" starts a new doc.
+ */
+export type GoogleDocsRollover = 
+/**
+ * One long-running doc: the connected one. The only behaviour before
+ * this setting, so existing installs keep it.
+ */
+"never" | "daily" | "weekly"
 export type GoogleDocsStatus = { 
 /**
  * This build has an OAuth client to sign in with.
@@ -1794,7 +1820,16 @@ using_custom_client: boolean;
  * Whether the API key note taker has a key for the provider and
  * endpoint chosen. `unavailable` also when that endpoint can't be named.
  */
-notes_llm_key: CredentialStatus }
+notes_llm_key: CredentialStatus; 
+/**
+ * The next meeting adds its tab to the last meeting's doc (the
+ * `continue_notes_doc` shortcut was pressed).
+ */
+continue_armed: boolean; 
+/**
+ * The doc the last meeting went into, by name when known.
+ */
+last_document_name: string | null }
 export type GpuDeviceOption = { id: string; name: string; total_vram_mb: number }
 export type HistoryEntry = { id: number; file_name: string; timestamp: number; saved: boolean; title: string; transcription_text: string; post_processed_text: string | null; post_process_prompt: string | null; post_process_requested: boolean; source: string; 
 /**
@@ -1929,6 +1964,42 @@ sha256: string | null } } |
  */
 "Local"
 export type ModelUnloadTimeout = "never" | "immediately" | "min_2" | "min_5" | "min_10" | "min_15" | "hour_1" | "sec_15"
+/**
+ * Each backend keeps its own model, as in the plugin, so switching from
+ * Codex to Cursor doesn't carry a Codex model name across. Blank means the
+ * tool's own default, except for the API key, which has no default.
+ */
+export type NotesAgent = { backend: NotesAgentBackend; codex_model: string; cursor_model: string; 
+/**
+ * The program for "Another app": any ACP agent over standard I/O.
+ */
+acp_program: string; 
+/**
+ * Split on whitespace by core, as the plugin's arguments field is.
+ */
+acp_args: string; acp_model: string; llm_provider: NotesLlmProvider; llm_model: string; 
+/**
+ * Blank uses the provider's own endpoint. Required for
+ * `openai-compatible`, which has none.
+ */
+llm_base_url: string }
+export type NotesAgentBackend = "claude" | "codex" | "cursor" | "acp" | "llm"
+/**
+ * What the overlay shows of the doc a running meeting writes to. The link
+ * itself stays here: `open_notes_destination` opens it, so the overlay never
+ * hands the app a URL to open.
+ */
+export type NotesDestination = { 
+/**
+ * The doc's name, when it is known.
+ */
+name: string | null }
+export type NotesLlmProvider = "openai" | "anthropic" | "ollama" | "openai-compatible"
+/**
+ * Where finished meeting notes go. Obsidian is the default and behaves as
+ * before: an external follower (the Obsidian plugin) fills the note.
+ */
+export type NotesTarget = "obsidian" | "google_docs"
 export type Notice = { code: NoticeCode; level: NoticeLevel; source: NoticeSource; 
 /**
  * What only Rust knows, such as a model name or a raw error.
@@ -1971,42 +2042,6 @@ notices: Notice[];
  * `None` when a notice was cleared.
  */
 raised: Notice | null }
-/**
- * Where finished meeting notes go. Obsidian is the default and behaves as
- * before: an external follower (the Obsidian plugin) fills the note.
- */
-/**
- * Each backend keeps its own model, as in the plugin, so switching from
- * Codex to Cursor doesn't carry a Codex model name across. Blank means the
- * tool's own default, except for the API key, which has no default.
- */
-export type NotesAgent = { backend: NotesAgentBackend; codex_model: string; cursor_model: string; 
-/**
- * The program for "Another app": any ACP agent over standard I/O.
- */
-acp_program: string; 
-/**
- * Split on whitespace by core, as the plugin's arguments field is.
- */
-acp_args: string; acp_model: string; llm_provider: NotesLlmProvider; llm_model: string; 
-/**
- * Blank uses the provider's own endpoint. Required for
- * `openai-compatible`, which has none.
- */
-llm_base_url: string }
-export type NotesAgentBackend = "claude" | "codex" | "cursor" | "acp" | "llm"
-/**
- * What the overlay shows of the doc a running meeting writes to. The link
- * itself stays here: `open_notes_destination` opens it, so the overlay never
- * hands the app a URL to open.
- */
-export type NotesDestination = { 
-/**
- * The doc's name, when it is known.
- */
-name: string | null }
-export type NotesLlmProvider = "openai" | "anthropic" | "ollama" | "openai-compatible"
-export type NotesTarget = "obsidian" | "google_docs"
 export type ObsidianPluginStatus = 
 /**
  * No Obsidian config folder, or no vault registry inside it.

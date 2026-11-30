@@ -17,6 +17,7 @@ import type {
   CredentialStatus,
   LanguageDetectionMode,
   GoogleDocsLayout,
+  GoogleDocsRollover,
   NotesAgent,
   NotesTarget,
 } from "@/bindings";
@@ -155,6 +156,13 @@ const settingUpdaters: {
   google_docs_layout: async (value) => {
     const result = await commands.changeGoogleDocsLayoutSetting(
       value as GoogleDocsLayout,
+    );
+    if (result.status === "error") notify({ title: result.error });
+  },
+  // Saved before the folder for daily or weekly docs is made, as the layout is.
+  google_docs_rollover: async (value) => {
+    const result = await commands.changeGoogleDocsRolloverSetting(
+      value as GoogleDocsRollover,
     );
     if (result.status === "error") notify({ title: result.error });
   },

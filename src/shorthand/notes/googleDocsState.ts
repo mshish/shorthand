@@ -5,7 +5,11 @@
  * `obsidianPluginState.ts`.
  */
 
-import type { GoogleDocsLayout, GoogleDocsStatus } from "@/bindings";
+import type {
+  GoogleDocsLayout,
+  GoogleDocsRollover,
+  GoogleDocsStatus,
+} from "@/bindings";
 
 export type GoogleDocsAction =
   | "connect_pick"
@@ -34,6 +38,9 @@ export interface GoogleDocsView {
   /** A second line about the most recent meeting, when there is one. */
   lastRunKey: string | null;
   lastRunParams: Record<string, string>;
+  /** Set when the continue shortcut armed the next meeting. */
+  continueKey: string | null;
+  continueParams: Record<string, string>;
 }
 
 export const GOOGLE_ACTION_LABEL_KEYS: Record<GoogleDocsAction, string> = {
@@ -77,10 +84,48 @@ function lastRun(status: GoogleDocsStatus): {
   }
 }
 
+const CONTINUE = "settings.notes.google.continueArmed";
+
+function continueLine(status: GoogleDocsStatus): {
+  continueKey: string | null;
+  continueParams: Record<string, string>;
+} {
+  if (!status.continue_armed) return { continueKey: null, continueParams: {} };
+  const name = status.last_document_name;
+  return name
+    ? { continueKey: `${CONTINUE}Named`, continueParams: { name } }
+    : { continueKey: CONTINUE, continueParams: {} };
+}
+
 const FOLDER = "settings.notes.google.folder";
 
-/** A doc per meeting: the row is about the folder, not one doc. */
-function describeFolder(status: GoogleDocsStatus): GoogleDocsView {
+/** The connected-folder copy for each way meetings fill the folder. */
+const FOLDER_CONNECTED: Record<
+  "doc_per_meeting" | "daily" | "weekly",
+  { plain: string; named: string }
+> = {
+  doc_per_meeting: {
+    plain: `${FOLDER}.connected`,
+    named: `${FOLDER}.connectedNamed`,
+  },
+  daily: {
+    plain: `${FOLDER}.connectedDaily`,
+    named: `${FOLDER}.connectedDailyNamed`,
+  },
+  weekly: {
+    plain: `${FOLDER}.connectedWeekly`,
+    named: `${FOLDER}.connectedWeeklyNamed`,
+  },
+};
+
+/**
+ * A doc per meeting, or a daily or weekly doc: the row is about the folder
+ * those docs go in, not one doc.
+ */
+function describeFolder(
+  status: GoogleDocsStatus,
+  fill: keyof typeof FOLDER_CONNECTED,
+): GoogleDocsView {
   const titleKey = `${FOLDER}.rowTitle`;
   if (!status.folder_url) {
     return {
@@ -91,6 +136,7 @@ function describeFolder(status: GoogleDocsStatus): GoogleDocsView {
       params: {},
       actions: [status.signed_in ? "set_up_folder" : "connect_folder"],
       ...lastRun(status),
+      ...continueLine(status),
     };
   }
   const actions: GoogleDocsAction[] = ["open_folder", "disconnect"];
@@ -101,27 +147,45 @@ function describeFolder(status: GoogleDocsStatus): GoogleDocsView {
       params: {},
       actions,
       ...lastRun(status),
+      ...continueLine(status),
     };
   }
   const name = status.folder_name;
   return {
     titleKey,
-    descriptionKey: name ? `${FOLDER}.connectedNamed` : `${FOLDER}.connected`,
+    descriptionKey: name
+      ? FOLDER_CONNECTED[fill].named
+      : FOLDER_CONNECTED[fill].plain,
     params: name ? { name } : {},
     actions,
     ...lastRun(status),
+    ...continueLine(status),
   };
 }
 
 export function describeGoogleDocs(
   state: GoogleDocsRowState,
   layout: GoogleDocsLayout = "tab_per_meeting",
+  rollover: GoogleDocsRollover = "never",
 ): GoogleDocsView {
-  const titleKey =
+  // Daily and weekly docs are made in the meeting notes folder, as a doc per
+  // meeting is, so the row is about that folder.
+  const fill =
     layout === "doc_per_meeting"
-      ? `${FOLDER}.rowTitle`
-      : "settings.notes.google.rowTitle";
-  const none = { titleKey, lastRunKey: null, lastRunParams: {} };
+      ? "doc_per_meeting"
+      : rollover === "never"
+        ? null
+        : rollover;
+  const titleKey = fill
+    ? `${FOLDER}.rowTitle`
+    : "settings.notes.google.rowTitle";
+  const none = {
+    titleKey,
+    lastRunKey: null,
+    lastRunParams: {},
+    continueKey: null,
+    continueParams: {},
+  };
   if (state.phase === "loading") {
     return {
       descriptionKey: `${STATUS}.checking`,
@@ -156,7 +220,7 @@ export function describeGoogleDocs(
       ...none,
     };
   }
-  if (layout === "doc_per_meeting") return describeFolder(status);
+  if (fill) return describeFolder(status, fill);
   if (!status.connected) {
     return {
       descriptionKey: `${STATUS}.notConnected`,
@@ -164,6 +228,7 @@ export function describeGoogleDocs(
       actions: ["connect_pick", "connect_create"],
       titleKey,
       ...lastRun(status),
+      ...continueLine(status),
     };
   }
   const name = status.document_name;
@@ -174,6 +239,7 @@ export function describeGoogleDocs(
       actions: ["open_doc", "change_doc", "disconnect"],
       titleKey,
       ...lastRun(status),
+      ...continueLine(status),
     };
   }
   return {
@@ -182,5 +248,6 @@ export function describeGoogleDocs(
     actions: ["open_doc", "change_doc", "disconnect"],
     titleKey,
     ...lastRun(status),
+    ...continueLine(status),
   };
 }

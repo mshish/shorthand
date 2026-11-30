@@ -2,6 +2,8 @@ import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSettings } from "@/hooks/useSettings";
 import { GoogleDocsLayoutRow } from "@/shorthand/notes/GoogleDocsLayoutRow";
+import { GoogleDocsRolloverRow } from "@/shorthand/notes/GoogleDocsRolloverRow";
+import { ShortcutInput } from "@/components/settings/ShortcutInput";
 import { GoogleDocsRow } from "@/shorthand/notes/GoogleDocsRow";
 import { GoogleOAuthClientRow } from "@/shorthand/notes/GoogleOAuthClientRow";
 import { NotesAgentRows } from "@/shorthand/notes/NotesAgentRow";
@@ -83,7 +85,9 @@ export const NotesSettings: React.FC = () => {
               description={t("settings.notes.google.description")}
             >
               <GoogleDocsLayoutRow grouped={true} />
+              <GoogleDocsRolloverRow grouped={true} />
               <GoogleDocsRow grouped={true} />
+              <ShortcutInput shortcutId="continue_notes_doc" grouped={true} />
               <NotesAgentRows grouped={true} />
               <AdvancedOnly>
                 <GoogleOAuthClientRow grouped={true} />

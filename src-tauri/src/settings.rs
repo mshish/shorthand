@@ -618,6 +618,10 @@ pub struct AppSettings {
     /// Fork: a tab per meeting in one doc, or a doc per meeting in a folder.
     #[serde(default)]
     pub google_docs_layout: crate::shorthand::google::GoogleDocsLayout,
+    /// Fork: when "a tab per meeting" starts a new doc. See
+    /// `shorthand::google::rollover`.
+    #[serde(default)]
+    pub google_docs_rollover: crate::shorthand::google::rollover::GoogleDocsRollover,
     /// Fork: the user's own note-taking prompts for the Google Docs note
     /// taker. The built-in Default prompt is the notes engine's own and is
     /// never stored here. See `shorthand::google::notes_prompts`.
@@ -1199,6 +1203,29 @@ pub fn get_default_settings() -> AppSettings {
         },
     );
 
+    // Fork: `shorthand::google::rollover`. Registered only while Google Docs
+    // is the notes target. `C` for continue, in live typing's style; Linux
+    // adds Shift for the same reason.
+    #[cfg(target_os = "windows")]
+    let default_continue_notes_shortcut = "ctrl+alt+c";
+    #[cfg(target_os = "macos")]
+    let default_continue_notes_shortcut = "ctrl+option+c";
+    #[cfg(target_os = "linux")]
+    let default_continue_notes_shortcut = "ctrl+alt+shift+c";
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    let default_continue_notes_shortcut = "alt+c";
+
+    bindings.insert(
+        crate::shorthand::google::rollover::CONTINUE_BINDING_ID.to_string(),
+        ShortcutBinding {
+            id: crate::shorthand::google::rollover::CONTINUE_BINDING_ID.to_string(),
+            name: "Continue Notes in Last Doc".to_string(),
+            description: "Puts the next meeting's notes in a new tab of the doc the last meeting went into, instead of a new doc.".to_string(),
+            default_binding: default_continue_notes_shortcut.to_string(),
+            current_binding: default_continue_notes_shortcut.to_string(),
+        },
+    );
+
     AppSettings {
         settings_schema_version: default_settings_schema_version(),
         bindings,
@@ -1284,6 +1311,7 @@ pub fn get_default_settings() -> AppSettings {
         google_oauth_client_id: None,
         google_notes_agent: Default::default(),
         google_docs_layout: Default::default(),
+        google_docs_rollover: Default::default(),
         notes_prompts: Vec::new(),
         meeting_notes_prompt_id: None,
         assisted_notes_notes_prompt_id: None,
@@ -2163,6 +2191,7 @@ mod tests {
             "assisted_notes",
             "assisted_notes_with_post_process",
             "live_type",
+            "continue_notes_doc",
             "cancel",
         ];
         let mut shortcuts: Vec<&str> = ids

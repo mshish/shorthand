@@ -337,6 +337,11 @@ pub fn resume_all_shortcuts(app: &AppHandle) {
         {
             continue;
         }
+        if id == crate::shorthand::google::rollover::CONTINUE_BINDING_ID
+            && !crate::shorthand::google::rollover::continue_binding_active(&settings)
+        {
+            continue;
+        }
         if let Err(e) = register_shortcut(app, binding.clone()) {
             debug!("resume_all_shortcuts: could not register '{}': {}", id, e);
         }
@@ -555,6 +560,11 @@ fn register_all_shortcuts_for_implementation(
         }
         if id == crate::shorthand::live_type::BINDING_ID
             && !crate::shorthand::live_type::binding_active(&current_settings)
+        {
+            continue;
+        }
+        if id == crate::shorthand::google::rollover::CONTINUE_BINDING_ID
+            && !crate::shorthand::google::rollover::continue_binding_active(&current_settings)
         {
             continue;
         }

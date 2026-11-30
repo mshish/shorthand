@@ -26,6 +26,7 @@ pub mod credentials;
 pub mod document_info;
 pub mod notes_prompts;
 pub mod oauth;
+pub mod rollover;
 pub mod runner;
 #[cfg(test)]
 mod test_http;
@@ -142,6 +143,11 @@ pub struct GoogleDocsStatus {
     /// Whether the API key note taker has a key for the provider and
     /// endpoint chosen. `unavailable` also when that endpoint can't be named.
     pub notes_llm_key: CredentialStatus,
+    /// The next meeting adds its tab to the last meeting's doc (the
+    /// `continue_notes_doc` shortcut was pressed).
+    pub continue_armed: bool,
+    /// The doc the last meeting went into, by name when known.
+    pub last_document_name: Option<String>,
 }
 
 pub fn folder_url(folder_id: &str) -> String {
@@ -221,7 +227,12 @@ fn current_status(app: &AppHandle) -> GoogleDocsStatus {
         (Some(store), Ok(slot)) => store.status(&slot),
         _ => CredentialStatus::Unavailable,
     };
+    let last_document = crate::portable::app_data_dir(app)
+        .ok()
+        .and_then(|dir| rollover::read(&rollover::state_path(&dir)).last);
     GoogleDocsStatus {
+        continue_armed: rollover::continue_armed() && last_document.is_some(),
+        last_document_name: last_document.and_then(|doc| doc.name),
         sign_in_available: using_custom_client || built_in_oauth_client().is_some(),
         connected: document_id.is_some(),
         document_url: document_id.as_deref().map(document_url),
@@ -543,7 +554,42 @@ pub async fn change_google_docs_layout_setting(
         "settings-changed",
         serde_json::json!({ "setting": "google_docs_layout", "value": layout }),
     );
-    let result = if layout == GoogleDocsLayout::DocPerMeeting {
+    let result = if uses_folder(layout, settings_rollover(&app)) {
+        add_folder_to_connection(&app).await.map(|_| ())
+    } else {
+        Ok(())
+    };
+    notify_status_changed(&app);
+    result.map(|()| current_status(&app))
+}
+
+fn settings_rollover(app: &AppHandle) -> rollover::GoogleDocsRollover {
+    crate::settings::get_settings(app).google_docs_rollover
+}
+
+/// Whether meetings need the meeting notes folder: a doc each, or a daily
+/// or weekly doc, which the app makes there.
+pub fn uses_folder(layout: GoogleDocsLayout, rollover: rollover::GoogleDocsRollover) -> bool {
+    layout == GoogleDocsLayout::DocPerMeeting || rollover != rollover::GoogleDocsRollover::Never
+}
+
+/// Saves when "a tab per meeting" starts a new doc, then, for daily or
+/// weekly, makes the folder those docs go in, as the layout setting does.
+#[tauri::command]
+#[specta::specta]
+pub async fn change_google_docs_rollover_setting(
+    app: AppHandle,
+    rollover: rollover::GoogleDocsRollover,
+) -> Result<GoogleDocsStatus, String> {
+    let mut settings = crate::settings::get_settings(&app);
+    settings.google_docs_rollover = rollover;
+    let layout = settings.google_docs_layout;
+    crate::settings::write_settings(&app, settings);
+    let _ = app.emit(
+        "settings-changed",
+        serde_json::json!({ "setting": "google_docs_rollover", "value": rollover }),
+    );
+    let result = if uses_folder(layout, rollover) {
         add_folder_to_connection(&app).await.map(|_| ())
     } else {
         Ok(())
@@ -555,8 +601,15 @@ pub async fn change_google_docs_layout_setting(
 #[tauri::command]
 #[specta::specta]
 pub fn change_notes_target_setting(app: AppHandle, target: NotesTarget) -> Result<(), String> {
-    let mut settings = crate::settings::get_settings(&app);
+    let before = crate::settings::get_settings(&app);
+    let mut settings = before.clone();
     settings.notes_target = target;
+    // The continue shortcut follows the target. A combo another app owns
+    // must not block choosing where notes go, so a failure is only logged;
+    // the shortcut row then shows the binding unregistered.
+    if let Err(e) = rollover::sync_continue_binding(&app, &before, &settings) {
+        log::warn!("Continue notes: could not update the shortcut: {e}");
+    }
     crate::settings::write_settings(&app, settings);
     let _ = app.emit(
         "settings-changed",

@@ -942,6 +942,7 @@ pub fn run(cli_args: CliArgs) {
             shorthand::google::get_notes_destination,
             shorthand::google::open_notes_destination,
             shorthand::google::change_google_docs_layout_setting,
+            shorthand::google::change_google_docs_rollover_setting,
             shorthand::google::change_notes_target_setting,
             shorthand::google::change_google_oauth_client_id_setting,
             shorthand::google::set_google_oauth_client_secret,

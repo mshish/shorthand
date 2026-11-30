@@ -37,6 +37,11 @@ pub fn handle_shortcut_event(
         crate::shorthand::live_type::on_shortcut(app, is_pressed);
         return;
     }
+    // Fork: arms the next meeting to continue in the last Google Doc.
+    if binding_id == crate::shorthand::google::rollover::CONTINUE_BINDING_ID {
+        crate::shorthand::google::rollover::on_continue_shortcut(app, is_pressed);
+        return;
+    }
 
     let settings = get_settings(app);
 

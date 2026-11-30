@@ -100,4 +100,11 @@ jobs:
       # says nothing about their change. A pull request's artifacts are never
       # released, so the signature has nothing to protect.
       sign-updates: ${{ github.event_name != 'pull_request' }}
+      # Fork-only. Bundle the Google Docs notes engine, so these testing
+      # artifacts can run Google Docs notes like a release can. Without it the
+      # installed build reports the engine missing and no meeting reaches a
+      # doc. Core is public and built with Bun, so this needs no secret and
+      # works for a fork's pull request. Keep it on the same core as
+      # release.yml's notes-engine-ref.
+      notes-engine-ref: "6918eebfd099597cb3d3c31548f82a5d1583f0a1"
     secrets: inherit
