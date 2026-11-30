@@ -219,7 +219,7 @@
   "settings.notes.obsidian.action.install": "Install in Obsidian",
   "settings.notes.obsidian.action.retry": "Try again",
   "settings.notes.obsidian.action.show": "Show in Obsidian",
-  "settings.notes.obsidian.description": "The Shorthand plugin takes your meeting notes in your vault.",
+  "settings.notes.obsidian.description": "The Shorthand plugin takes meeting notes in your vault.",
   "settings.notes.obsidian.openFailed": "Couldn't open Obsidian: {{error}}",
   "settings.notes.obsidian.status.awaitingObsidian": "In Obsidian, choose Install, then Enable. If you see Community plugins instead, turn off Restricted mode and try again.",
   "settings.notes.obsidian.status.checkFailed": "Couldn't check the plugin: {{error}}",
