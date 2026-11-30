@@ -40,10 +40,7 @@ export const NotesSettings: React.FC = () => {
   const [activeTab, setActiveTab] = useState<NotesTab>("setup");
 
   const targetSheet = (
-    <Sheet
-      title={t("settings.notes.target.sheetTitle")}
-      description={t("settings.notes.target.sheetDescription")}
-    >
+    <Sheet title={t("settings.notes.target.sheetTitle")}>
       <NotesTargetRow grouped={true} />
     </Sheet>
   );

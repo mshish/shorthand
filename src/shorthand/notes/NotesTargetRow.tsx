@@ -24,7 +24,7 @@ export const NotesTargetRow: React.FC<NotesTargetRowProps> = ({
   return (
     <SettingContainer
       title={t("settings.notes.target.title")}
-      description={t("settings.notes.target.description")}
+      description=""
       descriptionMode="inline"
       grouped={grouped}
     >
