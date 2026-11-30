@@ -452,18 +452,41 @@
   outline: 2px solid var(--s-accent);
   outline-offset: 1px;
 }
-/* Live typing is on: a keyboard glyph beside the dot, in the accent so it
-   reads as "your keystrokes are going somewhere". Not a control. */
+/* Live typing is on: a keyboard glyph after the doc glyph, in the accent so
+   it reads as "your keystrokes are going somewhere". Not a control, but the
+   same 22px box and 13px glyph as .sdoc so the two sit evenly. */
 .skbd {
   display: flex;
   align-items: center;
+  justify-content: center;
+  flex: none;
+  box-sizing: border-box;
+  height: 22px;
+  min-width: 22px;
   margin-inline-start: 6px;
+  padding: 0 4px;
   color: var(--s-accent);
 }
 .skbd svg {
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
   display: block;
+}
+/* Dot, doc glyph and keyboard glyph together take 68px of the left column
+   (5 + 7 + 28 + 28), where one glyph takes 40px. The side columns are equal so
+   the waveform stays centred, so each compact width grows by twice the second
+   glyph's 28px. The open panel cannot grow past --ov-max-w, so the doc's name
+   gives up those 28px instead. */
+.scard.two-glyphs {
+  --ov-rest-w: 228px;
+  --ov-pill-w: 240px;
+  --ov-work-w: 272px;
+}
+.scard.open.two-glyphs .sdoc {
+  max-width: 104px;
+}
+.scard.open.two-glyphs .sdoc-name {
+  max-width: 76px;
 }
 
 .stimer {

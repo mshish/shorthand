@@ -427,7 +427,11 @@ const RecordingOverlay: React.FC = () => {
     </button>
   );
 
-  // Live typing is on (held, or tapped on): a keyboard glyph beside the dot.
+  // Both glyphs beside the dot need a wider pill; see .two-glyphs in the CSS.
+  const twoGlyphs = notesDoc && liveTyping ? "two-glyphs" : "";
+
+  // Live typing is on (held, or tapped on): a keyboard glyph after the doc
+  // glyph, the same size as it.
   const liveTypingGlyph = liveTyping && (
     <span
       className="skbd"
@@ -462,8 +466,8 @@ const RecordingOverlay: React.FC = () => {
     <div className="sbase">
       <div className="sbase-l">
         <span className={`sdot ${captureReady ? "ready" : "arming"}`} />
-        {liveTypingGlyph}
         {notesDocLink}
+        {liveTypingGlyph}
       </div>
       {waveform}
       <div className="sbase-r">
@@ -479,8 +483,8 @@ const RecordingOverlay: React.FC = () => {
     <div className="sbase">
       <div className="sbase-l">
         <span className="sspinner" />
-        {liveTypingGlyph}
         {notesDocLink}
+        {liveTypingGlyph}
       </div>
       <span className="swork-label">{label}</span>
       <div className="sbase-r">{showCancel && cancelBtn}</div>
@@ -537,7 +541,7 @@ const RecordingOverlay: React.FC = () => {
           key={session}
           className={`scard ${open ? "open" : ""} ${collapsed ? "working" : ""} ${
             isVisible ? "" : "leaving"
-          } ${noticeClass}`}
+          } ${twoGlyphs} ${noticeClass}`}
           style={liveNotice && !open ? { width: noticeWidth } : undefined}
           onClick={dismissNotice}
         >
@@ -664,7 +668,7 @@ const RecordingOverlay: React.FC = () => {
       {noticeProbe}
       <div
         ref={fitRef}
-        className={`scard compact ${working && isVisible ? "cworking" : ""} ${noticeClass}`}
+        className={`scard compact ${working && isVisible ? "cworking" : ""} ${twoGlyphs} ${noticeClass}`}
         style={shownNotice ? { width: noticeWidth } : undefined}
         onClick={dismissNotice}
       >
