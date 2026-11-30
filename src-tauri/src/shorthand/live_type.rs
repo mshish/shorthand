@@ -318,6 +318,37 @@ pub fn observe_committed(app: &AppHandle, source: StreamSource, committed: &str)
 /// and a closed window.
 pub fn on_stream_start(source: StreamSource) {
     state().stream_started(lane(source));
+    // Only a pressed shortcut can have opened the window, and the press
+    // stored the handle, so a window closed here is always reported.
+    if let Some(app) = INDICATOR_APP.get() {
+        sync_indicator(app);
+    }
+}
+
+/// Tells the overlay whether text is being typed, so it can show a keyboard
+/// glyph. The payload is a bool; `is_active` gives the state on show.
+pub const STATE_EVENT: &str = "live-type-state-changed";
+
+static INDICATOR_APP: OnceLock<AppHandle> = OnceLock::new();
+static INDICATOR_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the typing window is open: held down, or tapped on.
+pub fn is_active() -> bool {
+    state().activation.active
+}
+
+fn sync_indicator(app: &AppHandle) {
+    use std::sync::atomic::Ordering;
+    let active = is_active();
+    if INDICATOR_SHOWN.swap(active, Ordering::SeqCst) != active {
+        let _ = tauri::Emitter::emit(app, STATE_EVENT, active);
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn get_live_type_active() -> bool {
+    is_active()
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -360,6 +391,7 @@ pub fn on_shortcut(app: &AppHandle, is_pressed: bool) {
     }
     let activation = settings.live_type.shortcut_activation;
     let now = Instant::now();
+    let _ = INDICATOR_APP.set(app.clone());
 
     if !is_pressed {
         let held = state().release(
@@ -367,6 +399,7 @@ pub fn on_shortcut(app: &AppHandle, is_pressed: bool) {
             Duration::from_millis(settings.hold_threshold_ms),
             now,
         );
+        sync_indicator(app);
         if let Some(text) = held {
             deliver(app, text);
         }
@@ -380,6 +413,7 @@ pub fn on_shortcut(app: &AppHandle, is_pressed: bool) {
     };
     let press = state().press(activation, available.is_ok(), labels, now);
     debug!("live type: {press:?} ({available:?})");
+    sync_indicator(app);
     match press {
         Press::Activate => notices::clear_matching(
             app,

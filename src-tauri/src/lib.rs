@@ -914,6 +914,7 @@ pub fn run(cli_args: CliArgs) {
             shortcut::change_dictation_settings,
             shortcut::change_assisted_notes_settings,
             shorthand::live_type::change_live_type_settings,
+            shorthand::live_type::get_live_type_active,
             shortcut::change_transcribe_accelerator_setting,
             shortcut::change_transcribe_gpu_device,
             shortcut::get_available_accelerators,

@@ -557,6 +557,9 @@ async changeLiveTypeSettings(liveType: LiveTypeSettings) : Promise<Result<null, 
     else return { status: "error", error: e  as any };
 }
 },
+async getLiveTypeActive() : Promise<boolean> {
+    return await TAURI_INVOKE("get_live_type_active");
+},
 async changeTranscribeAcceleratorSetting(accelerator: TranscribeAcceleratorSetting) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("change_transcribe_accelerator_setting", { accelerator }) };

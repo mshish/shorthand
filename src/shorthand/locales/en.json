@@ -33,6 +33,7 @@
   "overlay.error.notReady.message": "Couldn't get ready to transcribe.",
   "overlay.error.savedInHistory": "Your recording is in History.",
   "overlay.error.transcribeFailed": "Couldn't transcribe that recording.",
+  "overlay.liveTyping.on": "Live typing is on: new text is typed into the focused window",
   "overlay.notesDoc.open": "Open your notes in {{name}}",
   "overlay.notesDoc.unnamed": "Google Docs",
   "settings.about.acknowledgments.handy.button": "View Handy on GitHub",

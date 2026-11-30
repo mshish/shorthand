@@ -97,6 +97,8 @@ const RecordingOverlay: React.FC = () => {
   const [notice, setNotice] = useState<Notice | null>(null);
   // The Google Doc a meeting's notes are going to, while that meeting runs.
   const [notesDoc, setNotesDoc] = useState<NotesDestination | null>(null);
+  // Live typing is sending text to the focused window (`shorthand::live_type`).
+  const [liveTyping, setLiveTyping] = useState(false);
   const [noticeWidth, setNoticeWidth] = useState<number>();
   const noticeProbeRef = useRef<HTMLSpanElement>(null);
   const fadeTimerRef = useRef<ReturnType<typeof setTimeout>>();
@@ -130,6 +132,11 @@ const RecordingOverlay: React.FC = () => {
         (event) => setNotesDoc(event.payload),
       );
 
+      const unlistenLiveType = await listen<boolean>(
+        "live-type-state-changed",
+        (event) => setLiveTyping(event.payload),
+      );
+
       const unlistenShow = await listen("show-overlay", async (event) => {
         const overlayState = event.payload as OverlayState;
         clearTimeout(fadeTimerRef.current);
@@ -150,6 +157,11 @@ const RecordingOverlay: React.FC = () => {
         // A meeting's doc can be chosen before this window was listening.
         try {
           setNotesDoc(await commands.getNotesDestination());
+        } catch {
+          // Keep whatever the last event said.
+        }
+        try {
+          setLiveTyping(await commands.getLiveTypeActive());
         } catch {
           // Keep whatever the last event said.
         }
@@ -265,6 +277,7 @@ const RecordingOverlay: React.FC = () => {
       return () => {
         unlistenNotice();
         unlistenNotesDoc();
+        unlistenLiveType();
         unlistenShow();
         unlistenHide();
         unlistenReady();
@@ -414,12 +427,42 @@ const RecordingOverlay: React.FC = () => {
     </button>
   );
 
+  // Live typing is on (held, or tapped on): a keyboard glyph beside the dot.
+  const liveTypingGlyph = liveTyping && (
+    <span
+      className="skbd"
+      role="img"
+      title={t("overlay.liveTyping.on")}
+      aria-label={t("overlay.liveTyping.on")}
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <rect
+          x="1.5"
+          y="4"
+          width="13"
+          height="8.5"
+          rx="1.5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.3"
+        />
+        <path
+          d="M4 6.75h1M7.5 6.75h1M11 6.75h1M5 9.75h6"
+          stroke="currentColor"
+          strokeWidth="1.3"
+          strokeLinecap="round"
+        />
+      </svg>
+    </span>
+  );
+
   // dot (left) | waveform (center) | timer + cancel (right) — same structure for
   // pill & panel, so the Live morph is a pure width change.
   const listeningRow = (showTimer: boolean, showCancel: boolean) => (
     <div className="sbase">
       <div className="sbase-l">
         <span className={`sdot ${captureReady ? "ready" : "arming"}`} />
+        {liveTypingGlyph}
         {notesDocLink}
       </div>
       {waveform}
@@ -436,6 +479,7 @@ const RecordingOverlay: React.FC = () => {
     <div className="sbase">
       <div className="sbase-l">
         <span className="sspinner" />
+        {liveTypingGlyph}
         {notesDocLink}
       </div>
       <span className="swork-label">{label}</span>

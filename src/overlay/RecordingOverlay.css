@@ -452,6 +452,19 @@
   outline: 2px solid var(--s-accent);
   outline-offset: 1px;
 }
+/* Live typing is on: a keyboard glyph beside the dot, in the accent so it
+   reads as "your keystrokes are going somewhere". Not a control. */
+.skbd {
+  display: flex;
+  align-items: center;
+  margin-inline-start: 6px;
+  color: var(--s-accent);
+}
+.skbd svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
 
 .stimer {
   font-size: 12px;
