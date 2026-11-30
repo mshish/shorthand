@@ -56,6 +56,9 @@ pub enum NoticeCode {
     /// Fork: the live-typing shortcut was pressed with a model that has no
     /// live text (`shorthand::live_type`).
     LiveTypeNeedsStreaming,
+    /// Fork: the continue-notes shortcut was pressed while a capture runs,
+    /// so it started nothing (`shorthand::google::rollover`).
+    AlreadyTakingNotes,
 }
 
 impl NoticeCode {
@@ -73,7 +76,9 @@ impl NoticeCode {
             | Self::FileTranscriptionFailed
             | Self::RetryTranscriptionFailed
             | Self::LiveTypeNeedsStreaming => NoticeLevel::Error,
-            Self::PostProcessFailed | Self::FilePostProcessFailed => NoticeLevel::Warning,
+            Self::PostProcessFailed | Self::FilePostProcessFailed | Self::AlreadyTakingNotes => {
+                NoticeLevel::Warning
+            }
         }
     }
 
@@ -94,6 +99,7 @@ impl NoticeCode {
             Self::FilePostProcessFailed => &strings.file_post_process_failed_title,
             Self::RetryTranscriptionFailed => &strings.retry_transcription_failed_title,
             Self::LiveTypeNeedsStreaming => &strings.live_type_needs_streaming_title,
+            Self::AlreadyTakingNotes => &strings.already_taking_notes_title,
         }
     }
 }

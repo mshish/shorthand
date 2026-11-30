@@ -38,9 +38,6 @@ export interface GoogleDocsView {
   /** A second line about the most recent meeting, when there is one. */
   lastRunKey: string | null;
   lastRunParams: Record<string, string>;
-  /** Set when the continue shortcut armed the next meeting. */
-  continueKey: string | null;
-  continueParams: Record<string, string>;
 }
 
 export const GOOGLE_ACTION_LABEL_KEYS: Record<GoogleDocsAction, string> = {
@@ -84,19 +81,6 @@ function lastRun(status: GoogleDocsStatus): {
   }
 }
 
-const CONTINUE = "settings.notes.google.continueArmed";
-
-function continueLine(status: GoogleDocsStatus): {
-  continueKey: string | null;
-  continueParams: Record<string, string>;
-} {
-  if (!status.continue_armed) return { continueKey: null, continueParams: {} };
-  const name = status.last_document_name;
-  return name
-    ? { continueKey: `${CONTINUE}Named`, continueParams: { name } }
-    : { continueKey: CONTINUE, continueParams: {} };
-}
-
 const FOLDER = "settings.notes.google.folder";
 
 /** The connected-folder copy for each way meetings fill the folder. */
@@ -136,7 +120,6 @@ function describeFolder(
       params: {},
       actions: [status.signed_in ? "set_up_folder" : "connect_folder"],
       ...lastRun(status),
-      ...continueLine(status),
     };
   }
   const actions: GoogleDocsAction[] = ["open_folder", "disconnect"];
@@ -147,7 +130,6 @@ function describeFolder(
       params: {},
       actions,
       ...lastRun(status),
-      ...continueLine(status),
     };
   }
   const name = status.folder_name;
@@ -159,7 +141,6 @@ function describeFolder(
     params: name ? { name } : {},
     actions,
     ...lastRun(status),
-    ...continueLine(status),
   };
 }
 
@@ -183,8 +164,6 @@ export function describeGoogleDocs(
     titleKey,
     lastRunKey: null,
     lastRunParams: {},
-    continueKey: null,
-    continueParams: {},
   };
   if (state.phase === "loading") {
     return {
@@ -228,7 +207,6 @@ export function describeGoogleDocs(
       actions: ["connect_pick", "connect_create"],
       titleKey,
       ...lastRun(status),
-      ...continueLine(status),
     };
   }
   const name = status.document_name;
@@ -239,7 +217,6 @@ export function describeGoogleDocs(
       actions: ["open_doc", "change_doc", "disconnect"],
       titleKey,
       ...lastRun(status),
-      ...continueLine(status),
     };
   }
   return {
@@ -248,6 +225,5 @@ export function describeGoogleDocs(
     actions: ["open_doc", "change_doc", "disconnect"],
     titleKey,
     ...lastRun(status),
-    ...continueLine(status),
   };
 }

@@ -1229,7 +1229,7 @@ pub fn get_default_settings() -> AppSettings {
         ShortcutBinding {
             id: crate::shorthand::google::rollover::CONTINUE_BINDING_ID.to_string(),
             name: "Continue Notes in Last Doc".to_string(),
-            description: "Starts a meeting whose notes go in a new tab of the doc the last meeting went into. During a meeting, sends the next meeting there instead.".to_string(),
+            description: "Starts a meeting whose notes go in a new tab of the doc the last meeting went into. Does nothing while a capture is running.".to_string(),
             default_binding: default_continue_notes_shortcut.to_string(),
             current_binding: default_continue_notes_shortcut.to_string(),
         },

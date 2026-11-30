@@ -1837,16 +1837,7 @@ using_custom_client: boolean;
  * Whether the API key note taker has a key for the provider and
  * endpoint chosen. `unavailable` also when that endpoint can't be named.
  */
-notes_llm_key: CredentialStatus; 
-/**
- * The next meeting adds its tab to the last meeting's doc (the
- * `continue_notes_doc` shortcut was pressed).
- */
-continue_armed: boolean; 
-/**
- * The doc the last meeting went into, by name when known.
- */
-last_document_name: string | null }
+notes_llm_key: CredentialStatus }
 export type GpuDeviceOption = { id: string; name: string; total_vram_mb: number }
 export type HistoryEntry = { id: number; file_name: string; timestamp: number; saved: boolean; title: string; transcription_text: string; post_processed_text: string | null; post_process_prompt: string | null; post_process_requested: boolean; source: string; 
 /**
@@ -2034,7 +2025,12 @@ export type NoticeCode = "TranscriptionFailed" | "PasteFailed" | "PasteBlockedEl
  * Fork: the live-typing shortcut was pressed with a model that has no
  * live text (`shorthand::live_type`).
  */
-"LiveTypeNeedsStreaming"
+"LiveTypeNeedsStreaming" | 
+/**
+ * Fork: the continue-notes shortcut was pressed while a capture runs,
+ * so it started nothing (`shorthand::google::rollover`).
+ */
+"AlreadyTakingNotes"
 export type NoticeLevel = 
 /**
  * Nothing came out, or Handy can't do its job.

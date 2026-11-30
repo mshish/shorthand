@@ -400,8 +400,8 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
         .as_deref()
         .map(rollover::read)
         .unwrap_or_default();
-    // Taken whether or not this meeting gets going: the press was for it.
-    let continuing = rollover::take_continue();
+    // Set when the continue shortcut started this meeting.
+    let continuing = rollover::take_continue_request(std::time::Instant::now());
     let plan = rollover::plan(
         settings.google_docs_layout,
         settings.google_docs_rollover,

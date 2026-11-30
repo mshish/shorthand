@@ -28,8 +28,6 @@ const status = (
   custom_client_secret: "missing",
   using_custom_client: false,
   notes_llm_key: "missing",
-  continue_armed: false,
-  last_document_name: null,
   ...overrides,
 });
 
@@ -224,23 +222,6 @@ describe("describeGoogleDocs", () => {
     ).toBe("settings.notes.google.rowTitle");
   });
 
-  test("an armed continue names the doc the next meeting goes into", () => {
-    const armed = describeGoogleDocs(
-      ready(
-        status({
-          connected: true,
-          continue_armed: true,
-          last_document_name: "Q1 pricing review",
-        }),
-      ),
-    );
-    expect(armed.continueKey).toBe("settings.notes.google.continueArmedNamed");
-    expect(armed.continueParams).toEqual({ name: "Q1 pricing review" });
-    expect(
-      describeGoogleDocs(ready(status({ connected: true }))).continueKey,
-    ).toBe(null);
-  });
-
   test("one doc keeps its own title", () => {
     expect(describeGoogleDocs(ready(status())).titleKey).toBe(
       "settings.notes.google.rowTitle",
@@ -249,19 +230,7 @@ describe("describeGoogleDocs", () => {
 
   test("every key the row can use exists in the fork's English strings", () => {
     const strings = en as Record<string, string>;
-    const armed = (s: GoogleDocsRowState): GoogleDocsRowState[] =>
-      s.phase === "ready"
-        ? [
-            s,
-            ready({ ...s.status, continue_armed: true }),
-            ready({
-              ...s.status,
-              continue_armed: true,
-              last_document_name: "Q1",
-            }),
-          ]
-        : [s];
-    for (const state of ALL_STATES.flatMap(armed)) {
+    for (const state of ALL_STATES) {
       for (const layout of ["tab_per_meeting", "doc_per_meeting"] as const) {
         for (const rollover of ["never", "daily", "weekly"] as const) {
           const view = describeGoogleDocs(state, layout, rollover);
@@ -269,8 +238,6 @@ describe("describeGoogleDocs", () => {
           expect(typeof strings[view.descriptionKey]).toBe("string");
           if (view.lastRunKey)
             expect(typeof strings[view.lastRunKey]).toBe("string");
-          if (view.continueKey)
-            expect(typeof strings[view.continueKey]).toBe("string");
         }
       }
     }

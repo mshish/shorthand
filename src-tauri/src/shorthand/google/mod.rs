@@ -143,11 +143,6 @@ pub struct GoogleDocsStatus {
     /// Whether the API key note taker has a key for the provider and
     /// endpoint chosen. `unavailable` also when that endpoint can't be named.
     pub notes_llm_key: CredentialStatus,
-    /// The next meeting adds its tab to the last meeting's doc (the
-    /// `continue_notes_doc` shortcut was pressed).
-    pub continue_armed: bool,
-    /// The doc the last meeting went into, by name when known.
-    pub last_document_name: Option<String>,
 }
 
 pub fn folder_url(folder_id: &str) -> String {
@@ -227,12 +222,7 @@ fn current_status(app: &AppHandle) -> GoogleDocsStatus {
         (Some(store), Ok(slot)) => store.status(&slot),
         _ => CredentialStatus::Unavailable,
     };
-    let last_document = crate::portable::app_data_dir(app)
-        .ok()
-        .and_then(|dir| rollover::read(&rollover::state_path(&dir)).last);
     GoogleDocsStatus {
-        continue_armed: rollover::continue_armed() && last_document.is_some(),
-        last_document_name: last_document.and_then(|doc| doc.name),
         sign_in_available: using_custom_client || built_in_oauth_client().is_some(),
         connected: document_id.is_some(),
         document_url: document_id.as_deref().map(document_url),

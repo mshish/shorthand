@@ -4,11 +4,12 @@
 //!   app keeps one doc per local day or ISO week (Monday start) in the
 //!   meeting notes folder, and each meeting gets a new tab in it. `Never`
 //!   keeps every meeting in the one connected doc, as before.
-//! - **Continue**: the `continue_notes_doc` shortcut starts a meeting (or,
-//!   during one, arms the next) that adds its tab to the doc the last meeting
-//!   wrote to, whatever the layout and rollover say. In "a doc per meeting" that is the last
-//!   meeting's own doc; in "a tab per meeting" it is the doc the last tab
-//!   went into, which differs from today's only across a rollover.
+//! - **Continue**: with nothing recording, the `continue_notes_doc` shortcut
+//!   starts a meeting that adds its tab to the doc the last meeting wrote to,
+//!   whatever the layout and rollover say. In "a doc per meeting" that is the
+//!   last meeting's own doc; in "a tab per meeting" it is the doc the last tab
+//!   went into, which differs from today's only across a rollover. During a
+//!   capture it only says "Already taking notes".
 //!
 //! The period and the last doc are kept in the app's data folder, not in
 //! `google-credentials.json`, whose bytes are a contract with core.
@@ -17,7 +18,8 @@ use chrono::{Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use super::GoogleDocsLayout;
 
@@ -197,79 +199,79 @@ pub fn sync_continue_binding(
     }
 }
 
+/// How long "Already taking notes" stays up: the overlay's own notice hold.
+const ALREADY_TAKING_NOTES_HOLD: Duration = Duration::from_secs(4);
+
 /// With nothing recording, a press starts a Meeting capture that continues in
-/// the last doc, so the press visibly does something. With no earlier doc,
-/// that meeting goes where the layout and rollover put it.
-///
-/// While a capture runs, a press arms the next meeting instead, and another
-/// press before it disarms it; Settings, Notes shows which.
+/// the last doc; with no earlier doc, that meeting goes where the layout and
+/// rollover put it. While any capture runs, the capture is left alone and a
+/// brief "Already taking notes" notice says why nothing happened.
 pub fn on_continue_shortcut(app: &tauri::AppHandle, is_pressed: bool) {
     if !is_pressed {
         return;
     }
-    let Some(dir) = crate::portable::app_data_dir(app).ok() else {
-        return;
-    };
-    let has_last = read(&state_path(&dir)).last.is_some();
     let recording = tauri::Manager::try_state::<
         std::sync::Arc<crate::managers::audio::AudioRecordingManager>,
     >(app)
     .is_some_and(|audio| audio.is_recording());
-    match press_action(recording, has_last, continue_armed()) {
-        ContinuePress::Start { arm } => {
-            // Armed first: the meeting takes it as its notes run begins.
-            CONTINUE_ARMED.store(arm, Ordering::SeqCst);
-            log::info!("Continue notes: starting a meeting (continuing: {arm})");
-            crate::shorthand::tray_modes::start(app, crate::shorthand::mode::Mode::Meeting);
-        }
-        ContinuePress::Toggle => {
-            let armed = toggle_continue();
-            log::info!("Continue notes: next meeting continues in the last doc: {armed}");
-        }
-        ContinuePress::Nothing => {
-            log::info!("Continue notes: no earlier meeting doc to continue in");
-        }
+    if recording {
+        show_already_taking_notes(app);
+        return;
     }
-    super::notify_status_changed(app);
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum ContinuePress {
-    /// Start a Meeting capture, continuing in the last doc when `arm`.
-    Start {
-        arm: bool,
-    },
-    /// Arm or disarm the next meeting.
-    Toggle,
-    Nothing,
-}
-
-fn press_action(recording: bool, has_last: bool, armed: bool) -> ContinuePress {
-    if !recording {
-        ContinuePress::Start { arm: has_last }
-    } else if has_last || armed {
-        ContinuePress::Toggle
-    } else {
-        ContinuePress::Nothing
+    let has_last = crate::portable::app_data_dir(app)
+        .ok()
+        .is_some_and(|dir| read(&state_path(&dir)).last.is_some());
+    if has_last {
+        // Recorded before the start, so the meeting finds it as its notes
+        // run begins.
+        request_continue(Instant::now());
     }
+    log::info!("Continue notes: starting a meeting (continuing: {has_last})");
+    crate::shorthand::tray_modes::start(app, crate::shorthand::mode::Mode::Meeting);
 }
 
-/// Set by the shortcut, taken by the next meeting. In memory only: a
-/// restart forgets an armed press rather than surprising a later meeting.
-static CONTINUE_ARMED: AtomicBool = AtomicBool::new(false);
-
-pub fn continue_armed() -> bool {
-    CONTINUE_ARMED.load(Ordering::SeqCst)
+/// The same channel live typing uses to refuse a press during a capture: the
+/// overlay belongs to the running meeting, so the notice goes to the app and
+/// the tray instead, and clears itself.
+fn show_already_taking_notes(app: &tauri::AppHandle) {
+    use crate::notices::{self, Notice, NoticeCode, NoticeSource};
+    notices::raise_without_overlay(
+        app,
+        Notice::new(NoticeCode::AlreadyTakingNotes, NoticeSource::Model),
+    );
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(ALREADY_TAKING_NOTES_HOLD);
+        notices::clear_matching(
+            &app,
+            NoticeSource::Model,
+            Some(NoticeCode::AlreadyTakingNotes),
+        );
+    });
 }
 
-/// Flips the armed state and returns the new one.
-pub fn toggle_continue() -> bool {
-    !CONTINUE_ARMED.fetch_xor(true, Ordering::SeqCst)
+/// When the shortcut last started a meeting meant to continue in the last
+/// doc. Taken once by that meeting's notes run.
+static CONTINUE_REQUESTED: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// A request older than this is dropped rather than taken: the capture it
+/// started never reached the notes run (it failed to start, or was not a
+/// Google Docs meeting), and a later, ordinary meeting must not continue.
+const CONTINUE_REQUEST_TTL: Duration = Duration::from_secs(30);
+
+fn request_continue(now: Instant) {
+    *CONTINUE_REQUESTED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = Some(now);
 }
 
-/// Clears the armed state, returning whether it was armed.
-pub fn take_continue() -> bool {
-    CONTINUE_ARMED.swap(false, Ordering::SeqCst)
+/// Whether the meeting starting now was started by the shortcut to continue.
+pub fn take_continue_request(now: Instant) -> bool {
+    let requested = CONTINUE_REQUESTED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    requested.is_some_and(|at| now.saturating_duration_since(at) <= CONTINUE_REQUEST_TTL)
 }
 
 #[cfg(test)]
@@ -500,30 +502,18 @@ mod tests {
     }
 
     #[test]
-    fn a_press_starts_a_meeting_when_idle_and_arms_the_next_while_recording() {
-        assert_eq!(
-            press_action(false, true, false),
-            ContinuePress::Start { arm: true }
-        );
-        // No earlier doc: still a meeting, placed by the layout and rollover.
-        assert_eq!(
-            press_action(false, false, false),
-            ContinuePress::Start { arm: false }
-        );
-        assert_eq!(press_action(true, true, false), ContinuePress::Toggle);
-        assert_eq!(press_action(true, true, true), ContinuePress::Toggle);
-        assert_eq!(press_action(true, false, false), ContinuePress::Nothing);
-    }
-
-    #[test]
-    fn the_shortcut_toggles_and_the_meeting_takes_it_once() {
-        take_continue();
-        assert!(toggle_continue());
-        assert!(continue_armed());
-        assert!(take_continue());
-        assert!(!take_continue());
-        assert!(toggle_continue());
-        assert!(!toggle_continue());
-        assert!(!continue_armed());
+    fn the_started_meeting_takes_the_request_once_and_a_stale_one_is_dropped() {
+        let t0 = Instant::now();
+        take_continue_request(t0);
+        request_continue(t0);
+        assert!(take_continue_request(t0 + Duration::from_secs(2)));
+        assert!(!take_continue_request(t0 + Duration::from_secs(3)));
+        // A start that never reached the notes run must not make a later,
+        // ordinary meeting continue.
+        request_continue(t0);
+        assert!(!take_continue_request(
+            t0 + CONTINUE_REQUEST_TTL + Duration::from_secs(1)
+        ));
+        assert!(!take_continue_request(t0 + Duration::from_secs(1)));
     }
 }

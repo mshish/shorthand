@@ -63,6 +63,11 @@ const NOTICE_DISPLAY: Record<NoticeCode, NoticeDisplay> = {
     title: "errors.liveTypeNeedsStreamingTitle",
     explanation: (t) => t("errors.liveTypeNeedsStreaming"),
   },
+  // Fork: the continue-notes shortcut was pressed during a capture.
+  AlreadyTakingNotes: {
+    title: "errors.alreadyTakingNotesTitle",
+    explanation: (t) => t("errors.alreadyTakingNotes"),
+  },
   FilePostProcessFailed: {
     title: "errors.filePostProcessFailedTitle",
     explanation: (t) => t("errors.filePostProcessFailed"),

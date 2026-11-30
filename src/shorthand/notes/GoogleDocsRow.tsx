@@ -149,7 +149,6 @@ export const GoogleDocsRow: React.FC<GoogleDocsRowProps> = ({
     : [
         t(view.descriptionKey, view.params),
         view.lastRunKey ? t(view.lastRunKey, view.lastRunParams) : null,
-        view.continueKey ? t(view.continueKey, view.continueParams) : null,
       ]
         .filter(Boolean)
         .join(" ");
