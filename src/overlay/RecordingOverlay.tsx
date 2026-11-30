@@ -427,11 +427,12 @@ const RecordingOverlay: React.FC = () => {
     </button>
   );
 
-  // Both glyphs beside the dot need a wider pill; see .two-glyphs in the CSS.
-  const twoGlyphs = notesDoc && liveTyping ? "two-glyphs" : "";
+  // Either glyph puts a slot on each side of the centre item; see .has-glyph
+  // and .smid in the CSS.
+  const hasGlyph = notesDoc || liveTyping ? "has-glyph" : "";
 
-  // Live typing is on (held, or tapped on): a keyboard glyph after the doc
-  // glyph, the same size as it.
+  // Live typing is on (held, or tapped on): a keyboard glyph right of the
+  // waveform, the same size as the doc glyph on its left.
   const liveTypingGlyph = liveTyping && (
     <span
       className="skbd"
@@ -460,16 +461,28 @@ const RecordingOverlay: React.FC = () => {
     </span>
   );
 
+  // The centre item with the doc glyph on its left and the keyboard glyph on
+  // its right. Both slots are there whenever either glyph is, each as wide as
+  // the wider, so the centre item stays exactly centred.
+  const flanked = (centre: React.ReactNode) =>
+    hasGlyph ? (
+      <div className="smid">
+        <div className="smid-l">{notesDocLink}</div>
+        {centre}
+        <div className="smid-r">{liveTypingGlyph}</div>
+      </div>
+    ) : (
+      centre
+    );
+
   // dot (left) | waveform (center) | timer + cancel (right) — same structure for
   // pill & panel, so the Live morph is a pure width change.
   const listeningRow = (showTimer: boolean, showCancel: boolean) => (
     <div className="sbase">
       <div className="sbase-l">
         <span className={`sdot ${captureReady ? "ready" : "arming"}`} />
-        {notesDocLink}
-        {liveTypingGlyph}
       </div>
-      {waveform}
+      {flanked(waveform)}
       <div className="sbase-r">
         {showTimer && <span className="stimer">{fmtTime(elapsed)}</span>}
         {showCancel && cancelBtn}
@@ -483,10 +496,8 @@ const RecordingOverlay: React.FC = () => {
     <div className="sbase">
       <div className="sbase-l">
         <span className="sspinner" />
-        {notesDocLink}
-        {liveTypingGlyph}
       </div>
-      <span className="swork-label">{label}</span>
+      {flanked(<span className="swork-label">{label}</span>)}
       <div className="sbase-r">{showCancel && cancelBtn}</div>
     </div>
   );
@@ -541,7 +552,7 @@ const RecordingOverlay: React.FC = () => {
           key={session}
           className={`scard ${open ? "open" : ""} ${collapsed ? "working" : ""} ${
             isVisible ? "" : "leaving"
-          } ${twoGlyphs} ${noticeClass}`}
+          } ${hasGlyph} ${noticeClass}`}
           style={liveNotice && !open ? { width: noticeWidth } : undefined}
           onClick={dismissNotice}
         >
@@ -668,7 +679,7 @@ const RecordingOverlay: React.FC = () => {
       {noticeProbe}
       <div
         ref={fitRef}
-        className={`scard compact ${working && isVisible ? "cworking" : ""} ${twoGlyphs} ${noticeClass}`}
+        className={`scard compact ${working && isVisible ? "cworking" : ""} ${hasGlyph} ${noticeClass}`}
         style={shownNotice ? { width: noticeWidth } : undefined}
         onClick={dismissNotice}
       >

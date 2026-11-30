@@ -5,6 +5,7 @@ import { GoogleDocsLayoutRow } from "@/shorthand/notes/GoogleDocsLayoutRow";
 import { GoogleDocsRolloverRow } from "@/shorthand/notes/GoogleDocsRolloverRow";
 import { ShortcutInput } from "@/components/settings/ShortcutInput";
 import { GoogleDocsRow } from "@/shorthand/notes/GoogleDocsRow";
+import { GoogleDocsPagelessToggle } from "@/shorthand/notes/GoogleDocsPagelessToggle";
 import { GoogleOAuthClientRow } from "@/shorthand/notes/GoogleOAuthClientRow";
 import { NotesAgentRows } from "@/shorthand/notes/NotesAgentRow";
 import { NotesPromptsRows } from "@/shorthand/notes/NotesPromptsRows";
@@ -90,6 +91,7 @@ export const NotesSettings: React.FC = () => {
               <ShortcutInput shortcutId="continue_notes_doc" grouped={true} />
               <NotesAgentRows grouped={true} />
               <AdvancedOnly>
+                <GoogleDocsPagelessToggle grouped={true} />
                 <GoogleOAuthClientRow grouped={true} />
               </AdvancedOnly>
             </Sheet>

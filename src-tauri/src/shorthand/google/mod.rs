@@ -349,6 +349,9 @@ async fn sign_in(app: &AppHandle, purpose: SignInFor) -> Result<(), String> {
     let (document_id, folder_id) = match purpose {
         SignInFor::NewDoc => {
             let doc = container_doc::ensure_container_doc(&http, &access_token, previous).await?;
+            if doc.document_created {
+                make_pageless_if_set(app, &http, &access_token, &doc.document_id).await;
+            }
             (Some(doc.document_id), Some(doc.folder_id))
         }
         SignInFor::PickedDoc => {
@@ -596,6 +599,35 @@ pub async fn change_google_docs_rollover_setting(
     };
     notify_status_changed(&app);
     result.map(|()| current_status(&app))
+}
+
+/// Applies "Pageless docs" to a doc Shorthand just created. Best effort: the
+/// doc is usable either way, so a failure is logged and the doc kept.
+pub(crate) async fn make_pageless_if_set(
+    app: &AppHandle,
+    http: &reqwest::Client,
+    access_token: &str,
+    document_id: &str,
+) {
+    if !crate::settings::get_settings(app).google_docs_pageless {
+        return;
+    }
+    if let Err(e) = container_doc::make_pageless(http, access_token, document_id).await {
+        log::warn!("Google Docs: couldn't make the new doc pageless: {e}");
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn change_google_docs_pageless_setting(app: AppHandle, pageless: bool) -> Result<(), String> {
+    let mut settings = crate::settings::get_settings(&app);
+    settings.google_docs_pageless = pageless;
+    crate::settings::write_settings(&app, settings);
+    let _ = app.emit(
+        "settings-changed",
+        serde_json::json!({ "setting": "google_docs_pageless", "value": pageless }),
+    );
+    Ok(())
 }
 
 #[tauri::command]

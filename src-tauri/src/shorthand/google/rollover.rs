@@ -4,9 +4,9 @@
 //!   app keeps one doc per local day or ISO week (Monday start) in the
 //!   meeting notes folder, and each meeting gets a new tab in it. `Never`
 //!   keeps every meeting in the one connected doc, as before.
-//! - **Continue**: the `continue_notes_doc` shortcut arms the next meeting
-//!   to add its tab to the doc the last meeting wrote to, whatever the
-//!   layout and rollover say. In "a doc per meeting" that is the last
+//! - **Continue**: the `continue_notes_doc` shortcut starts a meeting (or,
+//!   during one, arms the next) that adds its tab to the doc the last meeting
+//!   wrote to, whatever the layout and rollover say. In "a doc per meeting" that is the last
 //!   meeting's own doc; in "a tab per meeting" it is the doc the last tab
 //!   went into, which differs from today's only across a rollover.
 //!
@@ -197,8 +197,12 @@ pub fn sync_continue_binding(
     }
 }
 
-/// A press arms the next meeting to continue in the last doc; another press
-/// before that meeting disarms it. Settings, Notes shows which.
+/// With nothing recording, a press starts a Meeting capture that continues in
+/// the last doc, so the press visibly does something. With no earlier doc,
+/// that meeting goes where the layout and rollover put it.
+///
+/// While a capture runs, a press arms the next meeting instead, and another
+/// press before it disarms it; Settings, Notes shows which.
 pub fn on_continue_shortcut(app: &tauri::AppHandle, is_pressed: bool) {
     if !is_pressed {
         return;
@@ -206,13 +210,48 @@ pub fn on_continue_shortcut(app: &tauri::AppHandle, is_pressed: bool) {
     let Some(dir) = crate::portable::app_data_dir(app).ok() else {
         return;
     };
-    if !continue_armed() && read(&state_path(&dir)).last.is_none() {
-        log::info!("Continue notes: no earlier meeting doc to continue in");
-        return;
+    let has_last = read(&state_path(&dir)).last.is_some();
+    let recording = tauri::Manager::try_state::<
+        std::sync::Arc<crate::managers::audio::AudioRecordingManager>,
+    >(app)
+    .is_some_and(|audio| audio.is_recording());
+    match press_action(recording, has_last, continue_armed()) {
+        ContinuePress::Start { arm } => {
+            // Armed first: the meeting takes it as its notes run begins.
+            CONTINUE_ARMED.store(arm, Ordering::SeqCst);
+            log::info!("Continue notes: starting a meeting (continuing: {arm})");
+            crate::shorthand::tray_modes::start(app, crate::shorthand::mode::Mode::Meeting);
+        }
+        ContinuePress::Toggle => {
+            let armed = toggle_continue();
+            log::info!("Continue notes: next meeting continues in the last doc: {armed}");
+        }
+        ContinuePress::Nothing => {
+            log::info!("Continue notes: no earlier meeting doc to continue in");
+        }
     }
-    let armed = toggle_continue();
-    log::info!("Continue notes: next meeting continues in the last doc: {armed}");
     super::notify_status_changed(app);
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum ContinuePress {
+    /// Start a Meeting capture, continuing in the last doc when `arm`.
+    Start {
+        arm: bool,
+    },
+    /// Arm or disarm the next meeting.
+    Toggle,
+    Nothing,
+}
+
+fn press_action(recording: bool, has_last: bool, armed: bool) -> ContinuePress {
+    if !recording {
+        ContinuePress::Start { arm: has_last }
+    } else if has_last || armed {
+        ContinuePress::Toggle
+    } else {
+        ContinuePress::Nothing
+    }
 }
 
 /// Set by the shortcut, taken by the next meeting. In memory only: a
@@ -458,6 +497,22 @@ mod tests {
         assert_eq!(read(&path), state);
         std::fs::write(&path, b"not json").unwrap();
         assert_eq!(read(&path), RolloverState::default());
+    }
+
+    #[test]
+    fn a_press_starts_a_meeting_when_idle_and_arms_the_next_while_recording() {
+        assert_eq!(
+            press_action(false, true, false),
+            ContinuePress::Start { arm: true }
+        );
+        // No earlier doc: still a meeting, placed by the layout and rollover.
+        assert_eq!(
+            press_action(false, false, false),
+            ContinuePress::Start { arm: false }
+        );
+        assert_eq!(press_action(true, true, false), ContinuePress::Toggle);
+        assert_eq!(press_action(true, true, true), ContinuePress::Toggle);
+        assert_eq!(press_action(true, false, false), ContinuePress::Nothing);
     }
 
     #[test]

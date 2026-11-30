@@ -452,9 +452,9 @@
   outline: 2px solid var(--s-accent);
   outline-offset: 1px;
 }
-/* Live typing is on: a keyboard glyph after the doc glyph, in the accent so
+/* Live typing is on: a keyboard glyph right of the waveform, in the accent so
    it reads as "your keystrokes are going somewhere". Not a control, but the
-   same 22px box and 13px glyph as .sdoc so the two sit evenly. */
+   same 22px box and 13px glyph as .sdoc so the two balance. */
 .skbd {
   display: flex;
   align-items: center;
@@ -463,7 +463,6 @@
   box-sizing: border-box;
   height: 22px;
   min-width: 22px;
-  margin-inline-start: 6px;
   padding: 0 4px;
   color: var(--s-accent);
 }
@@ -472,21 +471,42 @@
   height: 13px;
   display: block;
 }
-/* Dot, doc glyph and keyboard glyph together take 68px of the left column
-   (5 + 7 + 28 + 28), where one glyph takes 40px. The side columns are equal so
-   the waveform stays centred, so each compact width grows by twice the second
-   glyph's 28px. The open panel cannot grow past --ov-max-w, so the doc's name
-   gives up those 28px instead. */
-.scard.two-glyphs {
+/* The centre item flanked by the doc glyph (left) and the keyboard glyph
+   (right). Equal flexible tracks size to the wider slot, and each slot is at
+   least one glyph wide, so with one glyph the other side is padded to match
+   and the centre item stays exactly centred, at its own size. */
+.smid {
+  display: grid;
+  grid-template-columns: minmax(28px, 1fr) auto minmax(28px, 1fr);
+  align-items: center;
+}
+.smid-l {
+  display: flex;
+  justify-content: flex-end;
+  padding-inline-end: 6px;
+}
+.smid-r {
+  display: flex;
+  justify-content: flex-start;
+  padding-inline-start: 6px;
+}
+.smid .sdoc {
+  margin-inline-start: 0;
+}
+/* The two 28px slots widen each compact form by 56px, the same on both sides,
+   so the waveform and the side columns keep their room. The open panel is at
+   --ov-max-w already, so the doc's name gives up the room instead: the right
+   column still has to hold the timer and cancel. */
+.scard.has-glyph {
   --ov-rest-w: 228px;
   --ov-pill-w: 240px;
   --ov-work-w: 272px;
 }
-.scard.open.two-glyphs .sdoc {
-  max-width: 104px;
+.scard.open.has-glyph .sdoc {
+  max-width: 86px;
 }
-.scard.open.two-glyphs .sdoc-name {
-  max-width: 76px;
+.scard.open.has-glyph .sdoc-name {
+  max-width: 58px;
 }
 
 .stimer {

@@ -680,6 +680,7 @@ async fn create_meeting_doc(
         super::oauth::refresh_access_token(&http, &pair, &saved.refresh_token).await?;
     let id =
         super::container_doc::create_meeting_doc(&http, &access_token, folder_id, title).await?;
+    super::make_pageless_if_set(app, &http, &access_token, &id).await;
     super::remember_folder_name(app, &http, &access_token, folder_id).await;
     Ok(id)
 }

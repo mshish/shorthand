@@ -166,6 +166,8 @@ const settingUpdaters: {
     );
     if (result.status === "error") notify({ title: result.error });
   },
+  google_docs_pageless: (value) =>
+    commands.changeGoogleDocsPagelessSetting(value as boolean),
   google_notes_agent: async (value) => {
     const result = await commands.changeGoogleNotesAgentSetting(
       value as NotesAgent,

@@ -810,6 +810,14 @@ async changeGoogleDocsRolloverSetting(rollover: GoogleDocsRollover) : Promise<Re
     else return { status: "error", error: e  as any };
 }
 },
+async changeGoogleDocsPagelessSetting(pageless: boolean) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_google_docs_pageless_setting", { pageless }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async changeNotesTargetSetting(target: NotesTarget) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("change_notes_target_setting", { target }) };
@@ -1642,6 +1650,12 @@ google_docs_layout?: GoogleDocsLayout;
  * `shorthand::google::rollover`.
  */
 google_docs_rollover?: GoogleDocsRollover; 
+/**
+ * Fork: docs Shorthand creates for notes are switched to pageless.
+ * Defaults on, also for settings saved before it existed; off leaves
+ * Google's default (pages). Never changes a doc the user chose.
+ */
+google_docs_pageless?: boolean; 
 /**
  * Fork: the user's own note-taking prompts for the Google Docs note
  * taker. The built-in Default prompt is the notes engine's own and is

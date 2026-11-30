@@ -622,6 +622,11 @@ pub struct AppSettings {
     /// `shorthand::google::rollover`.
     #[serde(default)]
     pub google_docs_rollover: crate::shorthand::google::rollover::GoogleDocsRollover,
+    /// Fork: docs Shorthand creates for notes are switched to pageless.
+    /// Defaults on, also for settings saved before it existed; off leaves
+    /// Google's default (pages). Never changes a doc the user chose.
+    #[serde(default = "default_google_docs_pageless")]
+    pub google_docs_pageless: bool,
     /// Fork: the user's own note-taking prompts for the Google Docs note
     /// taker. The built-in Default prompt is the notes engine's own and is
     /// never stored here. See `shorthand::google::notes_prompts`.
@@ -644,6 +649,10 @@ fn default_model() -> String {
 }
 
 const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 4;
+
+fn default_google_docs_pageless() -> bool {
+    true
+}
 
 fn default_settings_schema_version() -> u32 {
     CURRENT_SETTINGS_SCHEMA_VERSION
@@ -1220,7 +1229,7 @@ pub fn get_default_settings() -> AppSettings {
         ShortcutBinding {
             id: crate::shorthand::google::rollover::CONTINUE_BINDING_ID.to_string(),
             name: "Continue Notes in Last Doc".to_string(),
-            description: "Puts the next meeting's notes in a new tab of the doc the last meeting went into, instead of a new doc.".to_string(),
+            description: "Starts a meeting whose notes go in a new tab of the doc the last meeting went into. During a meeting, sends the next meeting there instead.".to_string(),
             default_binding: default_continue_notes_shortcut.to_string(),
             current_binding: default_continue_notes_shortcut.to_string(),
         },
@@ -1312,6 +1321,7 @@ pub fn get_default_settings() -> AppSettings {
         google_notes_agent: Default::default(),
         google_docs_layout: Default::default(),
         google_docs_rollover: Default::default(),
+        google_docs_pageless: default_google_docs_pageless(),
         notes_prompts: Vec::new(),
         meeting_notes_prompt_id: None,
         assisted_notes_notes_prompt_id: None,
@@ -2348,6 +2358,15 @@ mod tests {
 
     /// Spoken languages backfilled for an onboarded upgrader with these stored
     /// settings (merged over the defaults, as a stored file deserializes).
+    #[test]
+    fn settings_saved_before_pageless_existed_get_pageless_docs() {
+        assert!(backfilled(serde_json::json!({})).google_docs_pageless);
+        assert!(get_default_settings().google_docs_pageless);
+        assert!(
+            !backfilled(serde_json::json!({ "google_docs_pageless": false })).google_docs_pageless
+        );
+    }
+
     fn backfilled(stored: serde_json::Value) -> AppSettings {
         let mut raw = serde_json::json!({
             "onboarding_completed": true,

@@ -173,6 +173,15 @@ fn mode_for_wire_id(id: &str) -> Option<Mode> {
     MODES.into_iter().find(|mode| wire_id(*mode) == id)
 }
 
+/// Starts a capture in `mode` the way the tray's Start item does. Also used
+/// by the continue-notes shortcut (`google::rollover`).
+pub fn start(app: &AppHandle, mode: Mode) {
+    match app.try_state::<TranscriptionCoordinator>() {
+        Some(coordinator) => coordinator.send_tray_capture(ExplicitOp::Start, binding_id(mode)),
+        None => warn!("TranscriptionCoordinator not initialized"),
+    }
+}
+
 /// Handles a click on one of this module's items. Returns `false` for any
 /// other id, so the caller's own match handles it.
 pub fn handle_menu_event(app: &AppHandle, id: &str) -> bool {
