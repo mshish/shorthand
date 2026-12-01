@@ -113,10 +113,9 @@ jobs:
       # passes the engine flags only a given core has (0.25.0 added
       # --guidance-file), so the pin has to move in the same commit as the
       # code that needs it. The dispatch input overrides it for a one-off.
-      # 6918eeb is core 0.25.1 (shorthand-core#13, --google-tab-in), the head
-      # of that PR before merge; move it to the merge commit or the 0.25.1
-      # tag once they exist.
-      notes-engine-ref: ${{ inputs.notes-engine-ref || '6918eebfd099597cb3d3c31548f82a5d1583f0a1' }}
+      # 0.26.0 has --google-tab-in (shorthand-core#13) and writes tables,
+      # highlights, callouts and date chips into the doc (shorthand-core#14).
+      notes-engine-ref: ${{ inputs.notes-engine-ref || '0.26.0' }}
     secrets: inherit
 
   # Tells Sentry which commits each release contains. Without it a Sentry issue
