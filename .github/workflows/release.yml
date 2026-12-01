@@ -113,9 +113,10 @@ jobs:
       # passes the engine flags only a given core has (0.25.0 added
       # --guidance-file), so the pin has to move in the same commit as the
       # code that needs it. The dispatch input overrides it for a one-off.
-      # 0.26.0 has --google-tab-in (shorthand-core#13) and writes tables,
-      # highlights, callouts and date chips into the doc (shorthand-core#14).
-      notes-engine-ref: ${{ inputs.notes-engine-ref || '0.26.0' }}
+      # 0.26.1 has --google-tab-in (shorthand-core#13), writes tables,
+      # highlights, callouts and date chips into the doc (shorthand-core#14),
+      # and sizes table columns to their content (shorthand-core#15).
+      notes-engine-ref: ${{ inputs.notes-engine-ref || '0.26.1' }}
     secrets: inherit
 
   # Tells Sentry which commits each release contains. Without it a Sentry issue
