@@ -54,6 +54,7 @@ impl From<NotesLlmProvider> for LlmProvider {
 #[serde(default)]
 pub struct NotesAgent {
     pub backend: NotesAgentBackend,
+    pub claude_model: String,
     pub codex_model: String,
     pub cursor_model: String,
     /// The program for "Another app": any ACP agent over standard I/O.
@@ -113,7 +114,10 @@ impl NotesAgent {
             }
         };
         match self.backend {
-            NotesAgentBackend::Claude => Ok(vec!["--backend".into(), "claude".into()]),
+            NotesAgentBackend::Claude => {
+                flag("claude-model", trimmed(&self.claude_model));
+                Ok(prepend(args, "claude"))
+            }
             NotesAgentBackend::Codex => {
                 flag("codex-model", trimmed(&self.codex_model));
                 Ok(prepend(args, "codex"))
@@ -144,6 +148,106 @@ impl NotesAgent {
     }
 }
 
+/// The note takers whose models core can list: the three that run a CLI
+/// signed in on this computer. The other two take a model name typed in.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum ListableBackend {
+    Claude,
+    Codex,
+    Cursor,
+}
+
+impl ListableBackend {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ListableBackend::Claude => "claude",
+            ListableBackend::Codex => "codex",
+            ListableBackend::Cursor => "cursor",
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Type)]
+pub struct NotesModel {
+    pub id: String,
+    pub display_name: String,
+}
+
+/// What `shorthand-notes models` found. Signed out is kept apart from a
+/// list that couldn't be fetched, as core keeps them: a signed-out CLI
+/// still answers, with a shorter list, and the fix is to sign in, not to
+/// reinstall.
+#[derive(Serialize, Debug, Clone, PartialEq, Eq, Type)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum NotesModelList {
+    Listed {
+        signed_in: bool,
+        models: Vec<NotesModel>,
+    },
+    /// Core's `CatalogFailureReason`: `executable-not-found`,
+    /// `spawn-failed`, `timeout` or `protocol`.
+    Failed { reason: String },
+    /// No notes engine is bundled with this build.
+    NoEngine,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CoreModel {
+    id: String,
+    display_name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CoreCatalog {
+    models: Vec<CoreModel>,
+    signed_in: bool,
+}
+
+#[derive(Deserialize)]
+struct CoreFailure {
+    reason: String,
+}
+
+#[derive(Deserialize)]
+struct CoreModelsLine {
+    catalog: Option<CoreCatalog>,
+    error: Option<CoreFailure>,
+}
+
+/// Reads the one JSON line `shorthand-notes models` prints. Anything else,
+/// such as an engine too old to have the command, is a `protocol` failure.
+pub fn parse_models_output(stdout: &str) -> NotesModelList {
+    let line = stdout.lines().rev().find(|line| !line.trim().is_empty());
+    let parsed = line.and_then(|line| serde_json::from_str::<CoreModelsLine>(line).ok());
+    match parsed {
+        Some(CoreModelsLine {
+            catalog: Some(catalog),
+            ..
+        }) => NotesModelList::Listed {
+            signed_in: catalog.signed_in,
+            models: catalog
+                .models
+                .into_iter()
+                .map(|m| NotesModel {
+                    id: m.id,
+                    display_name: m.display_name,
+                })
+                .collect(),
+        },
+        Some(CoreModelsLine {
+            error: Some(error), ..
+        }) => NotesModelList::Failed {
+            reason: error.reason,
+        },
+        _ => NotesModelList::Failed {
+            reason: "protocol".into(),
+        },
+    }
+}
+
 /// `args` is `["--backend", ...flags]`; the backend name goes between.
 fn prepend(mut args: Vec<String>, backend: &str) -> Vec<String> {
     args.insert(1, backend.to_string());
@@ -162,11 +266,57 @@ mod tests {
     }
 
     #[test]
-    fn claude_is_the_default_and_takes_no_other_flags() {
+    fn claude_is_the_default_and_passes_a_model_only_when_one_is_set() {
         assert_eq!(NotesAgent::default().backend, NotesAgentBackend::Claude);
         assert_eq!(
             NotesAgent::default().capture_args().unwrap(),
             vec!["--backend", "claude"]
+        );
+        let claude = NotesAgent {
+            claude_model: "opus[1m]".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            claude.capture_args().unwrap(),
+            vec!["--backend", "claude", "--claude-model=opus[1m]"]
+        );
+    }
+
+    #[test]
+    fn models_output_keeps_signed_out_apart_from_a_failed_fetch() {
+        assert_eq!(
+            parse_models_output(
+                r#"{"catalog":{"models":[{"id":"opus","displayName":"Opus 5.5","description":"","efforts":[]}],"signedIn":true,"account":"me"}}"#
+            ),
+            NotesModelList::Listed {
+                signed_in: true,
+                models: vec![NotesModel {
+                    id: "opus".into(),
+                    display_name: "Opus 5.5".into()
+                }],
+            }
+        );
+        assert_eq!(
+            parse_models_output("{\"catalog\":{\"models\":[],\"signedIn\":false}}\n"),
+            NotesModelList::Listed {
+                signed_in: false,
+                models: vec![]
+            }
+        );
+        assert_eq!(
+            parse_models_output(
+                r#"{"error":{"reason":"executable-not-found","message":"no codex"}}"#
+            ),
+            NotesModelList::Failed {
+                reason: "executable-not-found".into()
+            }
+        );
+        // An engine from before `models` existed prints usage to stderr only.
+        assert_eq!(
+            parse_models_output(""),
+            NotesModelList::Failed {
+                reason: "protocol".into()
+            }
         );
     }
 

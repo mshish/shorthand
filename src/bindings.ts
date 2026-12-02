@@ -871,6 +871,19 @@ async changeGoogleNotesAgentSetting(agent: NotesAgent) : Promise<Result<GoogleDo
 }
 },
 /**
+ * The models a note taker offers, read from its CLI through the notes
+ * engine's `models` command, which also says whether it's signed in. Core
+ * bounds the fetch itself (20 seconds), so this only waits on the process.
+ */
+async listNotesAgentModels(backend: ListableBackend) : Promise<Result<NotesModelList, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("list_notes_agent_models", { backend }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * The API key for the provider and endpoint currently chosen. Kept in the
  * slot the Obsidian plugin uses for the same pair, so either can add it.
  */
@@ -1933,6 +1946,11 @@ export type LanguageStatus =
  */
 { kind: "auto_unavailable"; language: string; reason: AutoUnavailableReason }
 export type LastRun = { kind: "running"; title: string } | { kind: "finished"; title: string } | { kind: "failed"; title: string; message: string }
+/**
+ * The note takers whose models core can list: the three that run a CLI
+ * signed in on this computer. The other two take a model name typed in.
+ */
+export type ListableBackend = "claude" | "codex" | "cursor"
 export type LiveTypeSettings = { 
 /**
  * Also requires `AppSettings::experimental_enabled`; see
@@ -1977,7 +1995,7 @@ export type ModelUnloadTimeout = "never" | "immediately" | "min_2" | "min_5" | "
  * Codex to Cursor doesn't carry a Codex model name across. Blank means the
  * tool's own default, except for the API key, which has no default.
  */
-export type NotesAgent = { backend: NotesAgentBackend; codex_model: string; cursor_model: string; 
+export type NotesAgent = { backend: NotesAgentBackend; claude_model: string; codex_model: string; cursor_model: string;
 /**
  * The program for "Another app": any ACP agent over standard I/O.
  */
@@ -2003,6 +2021,23 @@ export type NotesDestination = {
  */
 name: string | null }
 export type NotesLlmProvider = "openai" | "anthropic" | "ollama" | "openai-compatible"
+export type NotesModel = { id: string; display_name: string }
+/**
+ * What `shorthand-notes models` found. Signed out is kept apart from a
+ * list that couldn't be fetched, as core keeps them: a signed-out CLI
+ * still answers, with a shorter list, and the fix is to sign in, not to
+ * reinstall.
+ */
+export type NotesModelList = { kind: "listed"; signed_in: boolean; models: NotesModel[] } |
+/**
+ * Core's `CatalogFailureReason`: `executable-not-found`,
+ * `spawn-failed`, `timeout` or `protocol`.
+ */
+{ kind: "failed"; reason: string } |
+/**
+ * No notes engine is bundled with this build.
+ */
+{ kind: "no_engine" }
 /**
  * Where finished meeting notes go. Obsidian is the default and behaves as
  * before: an external follower (the Obsidian plugin) fills the note.

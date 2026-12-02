@@ -5,13 +5,14 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import type { NotesAgent } from "@/bindings";
+import type { ListableBackend, NotesAgent, NotesModelList } from "@/bindings";
 import en from "../locales/en.json";
 import {
   agentFields,
   agentMissingKey,
   BACKEND_LABEL_KEYS,
   DEFAULT_NOTES_AGENT,
+  modelRow,
   NOTES_AGENT_BACKENDS,
   PROVIDER_LABEL_KEYS,
   withDefaults,
@@ -24,11 +25,8 @@ const agent = (overrides: Partial<NotesAgent> = {}): NotesAgent => ({
 const strings = en as Record<string, string>;
 
 describe("agentFields", () => {
-  test("Claude needs nothing beyond the choice", () => {
-    expect(agentFields(agent(), false)).toEqual([]);
-  });
-
-  test("Codex and Cursor each get their own model field", () => {
+  test("Claude, Codex and Cursor each get their own model field", () => {
+    expect(agentFields(agent(), false)).toEqual(["claude_model"]);
     expect(agentFields(agent({ backend: "codex" }), false)).toEqual([
       "codex_model",
     ]);
@@ -129,7 +127,78 @@ test("an older settings file gets the defaults for what it lacks", () => {
   );
 });
 
+describe("modelRow", () => {
+  const listed = (signed_in: boolean): NotesModelList => ({
+    kind: "listed",
+    signed_in,
+    models: [
+      { id: "sonnet", display_name: "Sonnet 5.5" },
+      { id: "opus", display_name: "Opus 5.5" },
+    ],
+  });
+
+  test("a signed-in list offers Default, then the tool's models", () => {
+    const row = modelRow("claude", listed(true), "opus");
+    expect(row.options.map((o) => o.value)).toEqual(["", "sonnet", "opus"]);
+    expect(row.options[1].label).toEqual({ text: "Sonnet 5.5" });
+    expect(row.selected).toBe("opus");
+    expect(row.description).toBe(null);
+    expect(row.disabled).toBe(false);
+    expect(row.canRetry).toBe(false);
+  });
+
+  test("a saved model the list no longer has stays, flagged, not swapped", () => {
+    const row = modelRow("codex", listed(true), "gpt-old");
+    expect(row.options[row.options.length - 1]).toEqual({
+      value: "gpt-old",
+      label: {
+        key: "settings.notes.agent.models.unavailableOption",
+        values: { model: "gpt-old" },
+      },
+      disabled: true,
+    });
+    expect(row.selected).toBe("gpt-old");
+    expect(row.description?.key).toBe(
+      "settings.notes.agent.models.unavailable",
+    );
+  });
+
+  test("signed out disables the row and says how to sign in to that tool", () => {
+    const row = modelRow("cursor", listed(false), "");
+    expect(row.disabled).toBe(true);
+    expect(row.canRetry).toBe(true);
+    expect(row.description?.key).toBe(
+      "settings.notes.agent.models.signedOut.cursor",
+    );
+  });
+
+  test("a missing CLI gets its own message; other failures say try again", () => {
+    expect(
+      modelRow("codex", { kind: "failed", reason: "executable-not-found" }, "")
+        .description?.key,
+    ).toBe("settings.notes.agent.models.notFound.codex");
+    for (const reason of ["spawn-failed", "timeout", "protocol"]) {
+      const row = modelRow("claude", { kind: "failed", reason }, "");
+      expect(row.description?.key).toBe(
+        "settings.notes.agent.models.failed.claude",
+      );
+      expect(row.canRetry).toBe(true);
+    }
+  });
+
+  test("while loading, a saved model shows as itself, not as unavailable", () => {
+    const row = modelRow("claude", undefined, "opus");
+    expect(row.disabled).toBe(true);
+    expect(row.canRetry).toBe(false);
+    expect(row.description?.key).toBe("settings.notes.agent.models.loading");
+    expect(row.options[row.options.length - 1]?.label).toEqual({
+      text: "opus",
+    });
+  });
+});
+
 test("every key the row can show exists in en.json", () => {
+  const listable: ListableBackend[] = ["claude", "codex", "cursor"];
   const keys = [
     ...Object.values(BACKEND_LABEL_KEYS),
     ...Object.values(PROVIDER_LABEL_KEYS),
@@ -148,6 +217,18 @@ test("every key the row can show exists in en.json", () => {
     "settings.notes.agent.key.descriptionOptional",
     "settings.notes.agent.title",
     "settings.notes.agent.saveFailed",
+    ...[
+      "loading",
+      "noEngine",
+      "checkAgain",
+      "unavailable",
+      "unavailableOption",
+    ].map((k) => `settings.notes.agent.models.${k}`),
+    ...listable.flatMap((b) =>
+      ["signedOut", "notFound", "failed"].map(
+        (k) => `settings.notes.agent.models.${k}.${b}`,
+      ),
+    ),
   ];
   for (const key of keys) expect(typeof strings[key]).toBe("string");
 });

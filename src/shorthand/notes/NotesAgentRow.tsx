@@ -4,10 +4,13 @@ import { listen } from "@tauri-apps/api/event";
 import {
   commands,
   type CredentialStatus,
+  type ListableBackend,
   type NotesAgent,
   type NotesAgentBackend,
   type NotesLlmProvider,
+  type NotesModelList,
 } from "@/bindings";
+import { Button } from "@/components/ui/Button";
 import { ApiKeyField } from "@/components/settings/PostProcessingSettingsApi/ApiKeyField";
 import { Dropdown } from "@/components/ui/Dropdown";
 import { Input } from "@/components/ui/Input";
@@ -18,11 +21,15 @@ import {
   agentFields,
   agentMissingKey,
   BACKEND_LABEL_KEYS,
+  MODEL_FIELDS,
+  modelRow,
   NOTES_AGENT_BACKENDS,
   NOTES_LLM_PROVIDERS,
   PROVIDER_LABEL_KEYS,
   withDefaults,
   type AgentTextField,
+  type Copy,
+  type ModelField,
 } from "./notesAgentState";
 
 /** Matches `shorthand::google::STATUS_EVENT`. */
@@ -34,8 +41,6 @@ interface NotesAgentRowProps {
 
 /** Copy for each text field, by the setting it edits. */
 const TEXT_FIELD_KEYS: Record<AgentTextField, string> = {
-  codex_model: "model",
-  cursor_model: "model",
   acp_model: "model",
   acp_program: "program",
   acp_args: "args",
@@ -78,6 +83,44 @@ export const NotesAgentRows: React.FC<NotesAgentRowProps> = ({
     };
   }, [refreshKey]);
 
+  // The selected tool's models, fetched when it's picked and on "Check
+  // again". A slow answer for a tool the user has since switched away from
+  // is dropped, not shown under the new one.
+  const listable: ListableBackend | null =
+    agent.backend in MODEL_FIELDS ? (agent.backend as ListableBackend) : null;
+  const [models, setModels] = useState<{
+    backend: ListableBackend;
+    listing: NotesModelList;
+  }>();
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (listable === null) return;
+    let current = true;
+    setModels(undefined);
+    commands
+      .listNotesAgentModels(listable)
+      .then((result) => {
+        if (!current) return;
+        const listing: NotesModelList =
+          result.status === "ok"
+            ? result.data
+            : { kind: "failed", reason: "spawn-failed" };
+        setModels({ backend: listable, listing });
+      })
+      .catch(() => {
+        if (current) {
+          setModels({
+            backend: listable,
+            listing: { kind: "failed", reason: "spawn-failed" },
+          });
+        }
+      });
+    return () => {
+      current = false;
+    };
+  }, [listable, attempt]);
+
   const save = (next: Partial<NotesAgent>) =>
     updateSetting("google_notes_agent", { ...agent, ...next });
 
@@ -109,6 +152,47 @@ export const NotesAgentRows: React.FC<NotesAgentRowProps> = ({
     .filter(Boolean)
     .join(" ");
   const saving = isUpdating("google_notes_agent");
+
+  const copy = (text: Copy) => t(text.key, text.values);
+
+  const modelPickerRow = (field: ModelField) => {
+    const backend = listable as ListableBackend;
+    const listing = models?.backend === backend ? models.listing : undefined;
+    const row = modelRow(backend, listing, agent[field]);
+    return (
+      <SettingContainer
+        key={field}
+        title={t("settings.notes.agent.model.title")}
+        description={row.description ? copy(row.description) : ""}
+        descriptionMode="inline"
+        grouped={grouped}
+      >
+        <div className="flex items-center gap-2 ps-4">
+          {row.canRetry && (
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={() => setAttempt((n) => n + 1)}
+            >
+              {t("settings.notes.agent.models.checkAgain")}
+            </Button>
+          )}
+          <Dropdown
+            options={row.options.map((option) => ({
+              value: option.value,
+              label:
+                "text" in option.label ? option.label.text : copy(option.label),
+              disabled: option.disabled,
+            }))}
+            selectedValue={row.selected}
+            onSelect={(value) => save({ [field]: value })}
+            disabled={row.disabled || saving}
+            className="w-64"
+          />
+        </div>
+      </SettingContainer>
+    );
+  };
 
   const textRow = (field: AgentTextField) => {
     const copy = TEXT_FIELD_KEYS[field];
@@ -230,6 +314,13 @@ export const NotesAgentRows: React.FC<NotesAgentRowProps> = ({
               </div>
             </SettingContainer>
           );
+        }
+        if (
+          field === "claude_model" ||
+          field === "codex_model" ||
+          field === "cursor_model"
+        ) {
+          return modelPickerRow(field);
         }
         return textRow(field);
       })}

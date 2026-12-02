@@ -7,14 +7,17 @@
 
 import type {
   CredentialStatus,
+  ListableBackend,
   NotesAgent,
   NotesAgentBackend,
   NotesLlmProvider,
+  NotesModelList,
 } from "@/bindings";
 
 /** Matches `NotesAgent::default()` in `shorthand::google::agent`. */
 export const DEFAULT_NOTES_AGENT: NotesAgent = {
   backend: "claude",
+  claude_model: "",
   codex_model: "",
   cursor_model: "",
   acp_program: "",
@@ -57,15 +60,29 @@ export const PROVIDER_LABEL_KEYS: Record<NotesLlmProvider, string> = {
 
 /** The text fields, by the setting each one edits. */
 export type AgentTextField =
-  | "codex_model"
-  | "cursor_model"
   | "acp_program"
   | "acp_args"
   | "acp_model"
   | "llm_model"
   | "llm_base_url";
 
-export type AgentField = AgentTextField | "llm_provider" | "llm_key";
+/**
+ * The model each CLI note taker keeps, picked from the list its CLI gives.
+ * One field per tool, so switching tools doesn't carry a model across.
+ */
+export const MODEL_FIELDS = {
+  claude: "claude_model",
+  codex: "codex_model",
+  cursor: "cursor_model",
+} as const satisfies Record<ListableBackend, keyof NotesAgent>;
+
+export type ModelField = (typeof MODEL_FIELDS)[ListableBackend];
+
+export type AgentField =
+  | AgentTextField
+  | ModelField
+  | "llm_provider"
+  | "llm_key";
 
 const has = (value: string) => value.trim().length > 0;
 
@@ -80,11 +97,9 @@ export function agentFields(
 ): AgentField[] {
   switch (agent.backend) {
     case "claude":
-      return [];
     case "codex":
-      return ["codex_model"];
     case "cursor":
-      return ["cursor_model"];
+      return [MODEL_FIELDS[agent.backend]];
     case "acp":
       return ["acp_program", "acp_args", "acp_model"];
     case "llm": {
@@ -133,4 +148,103 @@ export function withDefaults(
   agent: Partial<NotesAgent> | undefined,
 ): NotesAgent {
   return { ...DEFAULT_NOTES_AGENT, ...(agent ?? {}) };
+}
+
+/** A translation key and the values it interpolates. */
+export type Copy = { key: string; values?: Record<string, string> };
+
+/** A model's own name is shown as the tool gives it, not translated. */
+export type ModelOption = {
+  value: string;
+  label: Copy | { text: string };
+  disabled: boolean;
+};
+
+/**
+ * What the model row shows. Mirrors the Obsidian plugin's `decideModelRow`:
+ * "Default" first, the tool's own list after it, and a saved model the list
+ * no longer has kept, shown as unavailable, rather than silently dropped or
+ * silently sent. Signed out disables the row, because a signed-out CLI still
+ * answers with a shorter list that isn't the user's.
+ */
+export type ModelRow = {
+  options: ModelOption[];
+  selected: string;
+  /** Null when there's nothing to say. */
+  description: Copy | null;
+  disabled: boolean;
+  /** Whether "Check again" is worth offering: something the user can fix. */
+  canRetry: boolean;
+};
+
+const M = "settings.notes.agent.models";
+
+/**
+ * The model row for a tool, from its listing (`undefined` while it loads)
+ * and the model saved for it.
+ */
+export function modelRow(
+  backend: ListableBackend,
+  listing: NotesModelList | undefined,
+  saved: string,
+): ModelRow {
+  const defaultOption: ModelOption = {
+    value: "",
+    label: { key: "settings.notes.agent.model.placeholder" },
+    disabled: false,
+  };
+  // Until the list arrives the saved model is shown as itself: nothing yet
+  // says it's gone.
+  const savedOption = (unavailable: boolean): ModelOption[] =>
+    saved
+      ? [
+          {
+            value: saved,
+            label: unavailable
+              ? { key: `${M}.unavailableOption`, values: { model: saved } }
+              : { text: saved },
+            disabled: true,
+          },
+        ]
+      : [];
+  const blocked = (description: Copy, canRetry: boolean): ModelRow => ({
+    options: [defaultOption, ...savedOption(false)],
+    selected: saved,
+    description,
+    disabled: true,
+    canRetry,
+  });
+
+  if (listing === undefined) return blocked({ key: `${M}.loading` }, false);
+  if (listing.kind === "no_engine")
+    return blocked({ key: `${M}.noEngine` }, false);
+  if (listing.kind === "failed") {
+    // Not found has its own fix (install it); spawn failures, timeouts and
+    // unreadable answers all come down to "try again".
+    const which =
+      listing.reason === "executable-not-found" ? "notFound" : "failed";
+    return blocked({ key: `${M}.${which}.${backend}` }, true);
+  }
+  if (!listing.signed_in) {
+    return blocked({ key: `${M}.signedOut.${backend}` }, true);
+  }
+
+  const known = saved === "" || listing.models.some((m) => m.id === saved);
+  return {
+    options: [
+      defaultOption,
+      ...listing.models.map((model) => ({
+        value: model.id,
+        label: { text: model.display_name },
+        disabled: false,
+      })),
+      ...(known ? [] : savedOption(true)),
+    ],
+    selected: saved,
+    description: known
+      ? null
+      : { key: `${M}.unavailable`, values: { model: saved } },
+    disabled: false,
+    canRetry: false,
+  };
 }
