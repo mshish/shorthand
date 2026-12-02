@@ -26,6 +26,7 @@ pub mod credentials;
 pub mod document_info;
 pub mod notes_prompts;
 pub mod oauth;
+pub mod rollover;
 pub mod runner;
 #[cfg(test)]
 mod test_http;
@@ -338,6 +339,9 @@ async fn sign_in(app: &AppHandle, purpose: SignInFor) -> Result<(), String> {
     let (document_id, folder_id) = match purpose {
         SignInFor::NewDoc => {
             let doc = container_doc::ensure_container_doc(&http, &access_token, previous).await?;
+            if doc.document_created {
+                make_pageless_if_set(app, &http, &access_token, &doc.document_id).await;
+            }
             (Some(doc.document_id), Some(doc.folder_id))
         }
         SignInFor::PickedDoc => {
@@ -543,7 +547,7 @@ pub async fn change_google_docs_layout_setting(
         "settings-changed",
         serde_json::json!({ "setting": "google_docs_layout", "value": layout }),
     );
-    let result = if layout == GoogleDocsLayout::DocPerMeeting {
+    let result = if uses_folder(layout, settings_rollover(&app)) {
         add_folder_to_connection(&app).await.map(|_| ())
     } else {
         Ok(())
@@ -552,11 +556,82 @@ pub async fn change_google_docs_layout_setting(
     result.map(|()| current_status(&app))
 }
 
+fn settings_rollover(app: &AppHandle) -> rollover::GoogleDocsRollover {
+    crate::settings::get_settings(app).google_docs_rollover
+}
+
+/// Whether meetings need the meeting notes folder: a doc each, or a daily
+/// or weekly doc, which the app makes there.
+pub fn uses_folder(layout: GoogleDocsLayout, rollover: rollover::GoogleDocsRollover) -> bool {
+    layout == GoogleDocsLayout::DocPerMeeting || rollover != rollover::GoogleDocsRollover::Never
+}
+
+/// Saves when "a tab per meeting" starts a new doc, then, for daily or
+/// weekly, makes the folder those docs go in, as the layout setting does.
+#[tauri::command]
+#[specta::specta]
+pub async fn change_google_docs_rollover_setting(
+    app: AppHandle,
+    rollover: rollover::GoogleDocsRollover,
+) -> Result<GoogleDocsStatus, String> {
+    let mut settings = crate::settings::get_settings(&app);
+    settings.google_docs_rollover = rollover;
+    let layout = settings.google_docs_layout;
+    crate::settings::write_settings(&app, settings);
+    let _ = app.emit(
+        "settings-changed",
+        serde_json::json!({ "setting": "google_docs_rollover", "value": rollover }),
+    );
+    let result = if uses_folder(layout, rollover) {
+        add_folder_to_connection(&app).await.map(|_| ())
+    } else {
+        Ok(())
+    };
+    notify_status_changed(&app);
+    result.map(|()| current_status(&app))
+}
+
+/// Applies "Pageless docs" to a doc Shorthand just created. Best effort: the
+/// doc is usable either way, so a failure is logged and the doc kept.
+pub(crate) async fn make_pageless_if_set(
+    app: &AppHandle,
+    http: &reqwest::Client,
+    access_token: &str,
+    document_id: &str,
+) {
+    if !crate::settings::get_settings(app).google_docs_pageless {
+        return;
+    }
+    if let Err(e) = container_doc::make_pageless(http, access_token, document_id).await {
+        log::warn!("Google Docs: couldn't make the new doc pageless: {e}");
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn change_google_docs_pageless_setting(app: AppHandle, pageless: bool) -> Result<(), String> {
+    let mut settings = crate::settings::get_settings(&app);
+    settings.google_docs_pageless = pageless;
+    crate::settings::write_settings(&app, settings);
+    let _ = app.emit(
+        "settings-changed",
+        serde_json::json!({ "setting": "google_docs_pageless", "value": pageless }),
+    );
+    Ok(())
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn change_notes_target_setting(app: AppHandle, target: NotesTarget) -> Result<(), String> {
-    let mut settings = crate::settings::get_settings(&app);
+    let before = crate::settings::get_settings(&app);
+    let mut settings = before.clone();
     settings.notes_target = target;
+    // The continue shortcut follows the target. A combo another app owns
+    // must not block choosing where notes go, so a failure is only logged;
+    // the shortcut row then shows the binding unregistered.
+    if let Err(e) = rollover::sync_continue_binding(&app, &before, &settings) {
+        log::warn!("Continue notes: could not update the shortcut: {e}");
+    }
     crate::settings::write_settings(&app, settings);
     let _ = app.emit(
         "settings-changed",

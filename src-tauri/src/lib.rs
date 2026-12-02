@@ -534,6 +534,8 @@ fn initialize_core_logic(app_handle: &AppHandle) {
                 log::info!("Language switched to {} via tray.", language);
                 tray::rebuild_tray_menu(app);
             }
+            // Fork: per-mode Start/Stop items (shorthand::tray_modes).
+            id if crate::shorthand::tray_modes::handle_menu_event(app, id) => {}
             _ => {}
         })
         .build(app_handle)
@@ -911,6 +913,8 @@ pub fn run(cli_args: CliArgs) {
             shortcut::change_save_transcripts_setting,
             shortcut::change_dictation_settings,
             shortcut::change_assisted_notes_settings,
+            shorthand::live_type::change_live_type_settings,
+            shorthand::live_type::get_live_type_active,
             shortcut::change_transcribe_accelerator_setting,
             shortcut::change_transcribe_gpu_device,
             shortcut::get_available_accelerators,
@@ -939,6 +943,8 @@ pub fn run(cli_args: CliArgs) {
             shorthand::google::get_notes_destination,
             shorthand::google::open_notes_destination,
             shorthand::google::change_google_docs_layout_setting,
+            shorthand::google::change_google_docs_rollover_setting,
+            shorthand::google::change_google_docs_pageless_setting,
             shorthand::google::change_notes_target_setting,
             shorthand::google::change_google_oauth_client_id_setting,
             shorthand::google::set_google_oauth_client_secret,

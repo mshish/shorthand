@@ -25,11 +25,8 @@ export const GoogleDocsLayoutRow: React.FC<GoogleDocsLayoutRowProps> = ({
   return (
     <SettingContainer
       title={t("settings.notes.google.layout.title")}
-      description={t(
-        selected === "doc_per_meeting"
-          ? "settings.notes.google.layout.descriptionFolder"
-          : "settings.notes.google.layout.descriptionTabs",
-      )}
+      // The options say what happens; a helper line would only repeat them.
+      description=""
       descriptionMode="inline"
       grouped={grouped}
     >

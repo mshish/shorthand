@@ -185,6 +185,43 @@ describe("describeGoogleDocs", () => {
     expect(named.actions).toEqual(["open_folder", "disconnect"]);
   });
 
+  test("daily and weekly docs are about the folder they go in", () => {
+    const named = status({
+      signed_in: true,
+      folder_url: "https://drive.google.com/drive/folders/f",
+      folder_name: "Shorthand Meeting Notes",
+    });
+    const daily = describeGoogleDocs(ready(named), "tab_per_meeting", "daily");
+    expect(daily.titleKey).toBe("settings.notes.google.folder.rowTitle");
+    expect(daily.descriptionKey).toBe(
+      "settings.notes.google.folder.connectedDailyNamed",
+    );
+    expect(
+      describeGoogleDocs(ready(named), "tab_per_meeting", "weekly")
+        .descriptionKey,
+    ).toBe("settings.notes.google.folder.connectedWeeklyNamed");
+    expect(
+      describeGoogleDocs(
+        ready(status({ signed_in: true })),
+        "tab_per_meeting",
+        "weekly",
+      ).actions,
+    ).toEqual(["set_up_folder"]);
+    // A doc per meeting ignores the rollover, as the backend does.
+    expect(
+      describeGoogleDocs(ready(named), "doc_per_meeting", "daily")
+        .descriptionKey,
+    ).toBe("settings.notes.google.folder.connectedNamed");
+    // Never keeps the one connected doc.
+    expect(
+      describeGoogleDocs(
+        ready(status({ connected: true })),
+        "tab_per_meeting",
+        "never",
+      ).titleKey,
+    ).toBe("settings.notes.google.rowTitle");
+  });
+
   test("one doc keeps its own title", () => {
     expect(describeGoogleDocs(ready(status())).titleKey).toBe(
       "settings.notes.google.rowTitle",
@@ -195,11 +232,13 @@ describe("describeGoogleDocs", () => {
     const strings = en as Record<string, string>;
     for (const state of ALL_STATES) {
       for (const layout of ["tab_per_meeting", "doc_per_meeting"] as const) {
-        const view = describeGoogleDocs(state, layout);
-        expect(typeof strings[view.titleKey]).toBe("string");
-        expect(typeof strings[view.descriptionKey]).toBe("string");
-        if (view.lastRunKey)
-          expect(typeof strings[view.lastRunKey]).toBe("string");
+        for (const rollover of ["never", "daily", "weekly"] as const) {
+          const view = describeGoogleDocs(state, layout, rollover);
+          expect(typeof strings[view.titleKey]).toBe("string");
+          expect(typeof strings[view.descriptionKey]).toBe("string");
+          if (view.lastRunKey)
+            expect(typeof strings[view.lastRunKey]).toBe("string");
+        }
       }
     }
     for (const key of Object.values(GOOGLE_ACTION_LABEL_KEYS)) {

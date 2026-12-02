@@ -549,6 +549,17 @@ async changeAssistedNotesSettings(assistedNotes: AssistedNotesSettings) : Promis
     else return { status: "error", error: e  as any };
 }
 },
+async changeLiveTypeSettings(liveType: LiveTypeSettings) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_live_type_settings", { liveType }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async getLiveTypeActive() : Promise<boolean> {
+    return await TAURI_INVOKE("get_live_type_active");
+},
 async changeTranscribeAcceleratorSetting(accelerator: TranscribeAcceleratorSetting) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("change_transcribe_accelerator_setting", { accelerator }) };
@@ -787,9 +798,61 @@ async changeGoogleDocsLayoutSetting(layout: GoogleDocsLayout) : Promise<Result<G
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Saves when "a tab per meeting" starts a new doc, then, for daily or
+ * weekly, makes the folder those docs go in, as the layout setting does.
+ */
+async changeGoogleDocsRolloverSetting(rollover: GoogleDocsRollover) : Promise<Result<GoogleDocsStatus, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_google_docs_rollover_setting", { rollover }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async changeGoogleDocsPagelessSetting(pageless: boolean) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_google_docs_pageless_setting", { pageless }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async changeNotesTargetSetting(target: NotesTarget) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("change_notes_target_setting", { target }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Advanced: the client ID of the user's own OAuth client. Blank clears it,
+ * which goes back to the built-in client.
+ */
+async changeGoogleOauthClientIdSetting(clientId: string) : Promise<Result<GoogleDocsStatus, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_google_oauth_client_id_setting", { clientId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Advanced: the secret of the user's own OAuth client, kept in the OS
+ * keyring like every other secret the app holds.
+ */
+async setGoogleOauthClientSecret(secret: string) : Promise<Result<GoogleDocsStatus, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_google_oauth_client_secret", { secret }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async clearGoogleOauthClientSecret() : Promise<Result<GoogleDocsStatus, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("clear_google_oauth_client_secret") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -874,38 +937,6 @@ async changeNotesPromptSelection(assisted: boolean, id: string | null) : Promise
 async defaultNotesPrompt(assisted: boolean) : Promise<Result<string, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("default_notes_prompt", { assisted }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Advanced: the client ID of the user's own OAuth client. Blank clears it,
- * which goes back to the built-in client.
- */
-async changeGoogleOauthClientIdSetting(clientId: string) : Promise<Result<GoogleDocsStatus, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("change_google_oauth_client_id_setting", { clientId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Advanced: the secret of the user's own OAuth client, kept in the OS
- * keyring like every other secret the app holds.
- */
-async setGoogleOauthClientSecret(secret: string) : Promise<Result<GoogleDocsStatus, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("set_google_oauth_client_secret", { secret }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async clearGoogleOauthClientSecret() : Promise<Result<GoogleDocsStatus, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("clear_google_oauth_client_secret") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1615,6 +1646,17 @@ google_notes_agent?: NotesAgent;
  */
 google_docs_layout?: GoogleDocsLayout; 
 /**
+ * Fork: when "a tab per meeting" starts a new doc. See
+ * `shorthand::google::rollover`.
+ */
+google_docs_rollover?: GoogleDocsRollover; 
+/**
+ * Fork: docs Shorthand creates for notes are switched to pageless.
+ * Defaults on, also for settings saved before it existed; off leaves
+ * Google's default (pages). Never changes a doc the user chose.
+ */
+google_docs_pageless?: boolean; 
+/**
  * Fork: the user's own note-taking prompts for the Google Docs note
  * taker. The built-in Default prompt is the notes engine's own and is
  * never stored here. See `shorthand::google::notes_prompts`.
@@ -1627,7 +1669,12 @@ meeting_notes_prompt_id?: string | null;
 /**
  * Fork: the note-taking prompt Assisted notes uses. None means Default.
  */
-assisted_notes_notes_prompt_id?: string | null }
+assisted_notes_notes_prompt_id?: string | null; 
+/**
+ * Fork, experimental: typing the live transcript into the focused
+ * window. See `shorthand::live_type`.
+ */
+live_type?: LiveTypeSettings }
 /**
  * Assisted notes' own copy of settings meeting mode also has, so enabling or
  * configuring assisted notes never touches a meeting-mode value. Mirrors the
@@ -1740,6 +1787,15 @@ post_process_model: string | null }
  * meeting in the "Shorthand Meeting Notes" folder.
  */
 export type GoogleDocsLayout = "tab_per_meeting" | "doc_per_meeting"
+/**
+ * When "a tab per meeting" starts a new doc.
+ */
+export type GoogleDocsRollover = 
+/**
+ * One long-running doc: the connected one. The only behaviour before
+ * this setting, so existing installs keep it.
+ */
+"never" | "daily" | "weekly"
 export type GoogleDocsStatus = { 
 /**
  * This build has an OAuth client to sign in with.
@@ -1877,6 +1933,17 @@ export type LanguageStatus =
  */
 { kind: "auto_unavailable"; language: string; reason: AutoUnavailableReason }
 export type LastRun = { kind: "running"; title: string } | { kind: "finished"; title: string } | { kind: "failed"; title: string; message: string }
+export type LiveTypeSettings = { 
+/**
+ * Also requires `AppSettings::experimental_enabled`; see
+ * [`binding_active`].
+ */
+enabled: boolean; 
+/**
+ * How the shortcut opens and closes the typing window, with the same
+ * three behaviours as the capture shortcuts.
+ */
+shortcut_activation: ShortcutActivation }
 export type LogLevel = "trace" | "debug" | "info" | "warn" | "error"
 export type ModelInfo = { id: string; name: string; description: string; filename: string; source: ModelSource; size_mb: number; is_downloaded: boolean; is_downloading: boolean; partial_size: number; accuracy_score: number; speed_score: number; supports_translation: boolean; is_recommended: boolean; supported_languages: string[]; supports_language_selection: boolean; is_custom: boolean; supports_streaming: boolean; supports_language_detection: boolean }
 export type ModelLoadStatus = { is_loaded: boolean; current_model: string | null }
@@ -1905,47 +1972,6 @@ sha256: string | null } } |
  */
 "Local"
 export type ModelUnloadTimeout = "never" | "immediately" | "min_2" | "min_5" | "min_10" | "min_15" | "hour_1" | "sec_15"
-export type Notice = { code: NoticeCode; level: NoticeLevel; source: NoticeSource; 
-/**
- * What only Rust knows, such as a model name or a raw error.
- */
-detail: string | null }
-/**
- * The frontend maps each code to its text in `src/lib/notices.ts`.
- */
-export type NoticeCode = "TranscriptionFailed" | "PasteFailed" | "PasteBlockedElevated" | "NoMicrophone" | "MicrophoneSilent" | "MicPermissionDenied" | "RecordingFailed" | "ModelLoadFailed" | "NoModelSelected" | "PostProcessFailed" | "FileTranscriptionFailed" | "FilePostProcessFailed" | 
-/**
- * Fork: an entry transcribed again, which is not a file.
- */
-"RetryTranscriptionFailed"
-export type NoticeLevel = 
-/**
- * Nothing came out, or Handy can't do its job.
- */
-"error" | 
-/**
- * The user got a result, but not the one they set up.
- */
-"warning"
-/**
- * Each source has one slot in the store. Only dictation notices use the
- * overlay: a file job finishes while the user is doing something else, and
- * `Model` is a switch the user made in Settings or the tray.
- */
-export type NoticeSource = "dictation" | "file" | "model"
-export type NoticesChanged = { 
-/**
- * Every active notice, newest first.
- */
-notices: Notice[]; 
-/**
- * `None` when a notice was cleared.
- */
-raised: Notice | null }
-/**
- * Where finished meeting notes go. Obsidian is the default and behaves as
- * before: an external follower (the Obsidian plugin) fills the note.
- */
 /**
  * Each backend keeps its own model, as in the plugin, so switching from
  * Codex to Cursor doesn't carry a Codex model name across. Blank means the
@@ -1977,7 +2003,58 @@ export type NotesDestination = {
  */
 name: string | null }
 export type NotesLlmProvider = "openai" | "anthropic" | "ollama" | "openai-compatible"
+/**
+ * Where finished meeting notes go. Obsidian is the default and behaves as
+ * before: an external follower (the Obsidian plugin) fills the note.
+ */
 export type NotesTarget = "obsidian" | "google_docs"
+export type Notice = { code: NoticeCode; level: NoticeLevel; source: NoticeSource; 
+/**
+ * What only Rust knows, such as a model name or a raw error.
+ */
+detail: string | null }
+/**
+ * The frontend maps each code to its text in `src/lib/notices.ts`.
+ */
+export type NoticeCode = "TranscriptionFailed" | "PasteFailed" | "PasteBlockedElevated" | "NoMicrophone" | "MicrophoneSilent" | "MicPermissionDenied" | "RecordingFailed" | "ModelLoadFailed" | "NoModelSelected" | "PostProcessFailed" | "FileTranscriptionFailed" | "FilePostProcessFailed" | 
+/**
+ * Fork: an entry transcribed again, which is not a file.
+ */
+"RetryTranscriptionFailed" | 
+/**
+ * Fork: the live-typing shortcut was pressed with a model that has no
+ * live text (`shorthand::live_type`).
+ */
+"LiveTypeNeedsStreaming" | 
+/**
+ * Fork: the continue-notes shortcut was pressed while a capture runs,
+ * so it started nothing (`shorthand::google::rollover`).
+ */
+"AlreadyTakingNotes"
+export type NoticeLevel = 
+/**
+ * Nothing came out, or Handy can't do its job.
+ */
+"error" | 
+/**
+ * The user got a result, but not the one they set up.
+ */
+"warning"
+/**
+ * Each source has one slot in the store. Only dictation notices use the
+ * overlay: a file job finishes while the user is doing something else, and
+ * `Model` is a switch the user made in Settings or the tray.
+ */
+export type NoticeSource = "dictation" | "file" | "model"
+export type NoticesChanged = { 
+/**
+ * Every active notice, newest first.
+ */
+notices: Notice[]; 
+/**
+ * `None` when a notice was cleared.
+ */
+raised: Notice | null }
 export type ObsidianPluginStatus = 
 /**
  * No Obsidian config folder, or no vault registry inside it.

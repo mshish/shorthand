@@ -618,6 +618,15 @@ pub struct AppSettings {
     /// Fork: a tab per meeting in one doc, or a doc per meeting in a folder.
     #[serde(default)]
     pub google_docs_layout: crate::shorthand::google::GoogleDocsLayout,
+    /// Fork: when "a tab per meeting" starts a new doc. See
+    /// `shorthand::google::rollover`.
+    #[serde(default)]
+    pub google_docs_rollover: crate::shorthand::google::rollover::GoogleDocsRollover,
+    /// Fork: docs Shorthand creates for notes are switched to pageless.
+    /// Defaults on, also for settings saved before it existed; off leaves
+    /// Google's default (pages). Never changes a doc the user chose.
+    #[serde(default = "default_google_docs_pageless")]
+    pub google_docs_pageless: bool,
     /// Fork: the user's own note-taking prompts for the Google Docs note
     /// taker. The built-in Default prompt is the notes engine's own and is
     /// never stored here. See `shorthand::google::notes_prompts`.
@@ -629,6 +638,10 @@ pub struct AppSettings {
     /// Fork: the note-taking prompt Assisted notes uses. None means Default.
     #[serde(default)]
     pub assisted_notes_notes_prompt_id: Option<String>,
+    /// Fork, experimental: typing the live transcript into the focused
+    /// window. See `shorthand::live_type`.
+    #[serde(default)]
+    pub live_type: crate::shorthand::live_type::LiveTypeSettings,
 }
 
 fn default_model() -> String {
@@ -636,6 +649,10 @@ fn default_model() -> String {
 }
 
 const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 4;
+
+fn default_google_docs_pageless() -> bool {
+    true
+}
 
 fn default_settings_schema_version() -> u32 {
     CURRENT_SETTINGS_SCHEMA_VERSION
@@ -1172,6 +1189,52 @@ pub fn get_default_settings() -> AppSettings {
         },
     );
 
+    // Fork, experimental: `shorthand::live_type`. Registered only once the
+    // feature is turned on. `L` for live; Linux adds Shift because several
+    // desktops lock the screen on Ctrl+Alt+L.
+    #[cfg(target_os = "windows")]
+    let default_live_type_shortcut = "ctrl+alt+l";
+    #[cfg(target_os = "macos")]
+    let default_live_type_shortcut = "ctrl+option+l";
+    #[cfg(target_os = "linux")]
+    let default_live_type_shortcut = "ctrl+alt+shift+l";
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    let default_live_type_shortcut = "alt+l";
+
+    bindings.insert(
+        crate::shorthand::live_type::BINDING_ID.to_string(),
+        ShortcutBinding {
+            id: crate::shorthand::live_type::BINDING_ID.to_string(),
+            name: "Type Live Transcript".to_string(),
+            description: "Types newly transcribed text from a running meeting or assisted-notes capture into the focused window.".to_string(),
+            default_binding: default_live_type_shortcut.to_string(),
+            current_binding: default_live_type_shortcut.to_string(),
+        },
+    );
+
+    // Fork: `shorthand::google::rollover`. Registered only while Google Docs
+    // is the notes target. `C` for continue, in live typing's style; Linux
+    // adds Shift for the same reason.
+    #[cfg(target_os = "windows")]
+    let default_continue_notes_shortcut = "ctrl+alt+c";
+    #[cfg(target_os = "macos")]
+    let default_continue_notes_shortcut = "ctrl+option+c";
+    #[cfg(target_os = "linux")]
+    let default_continue_notes_shortcut = "ctrl+alt+shift+c";
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    let default_continue_notes_shortcut = "alt+c";
+
+    bindings.insert(
+        crate::shorthand::google::rollover::CONTINUE_BINDING_ID.to_string(),
+        ShortcutBinding {
+            id: crate::shorthand::google::rollover::CONTINUE_BINDING_ID.to_string(),
+            name: "Continue Notes in Last Doc".to_string(),
+            description: "Starts a meeting whose notes go in a new tab of the doc the last meeting went into. Does nothing while a capture is running.".to_string(),
+            default_binding: default_continue_notes_shortcut.to_string(),
+            current_binding: default_continue_notes_shortcut.to_string(),
+        },
+    );
+
     AppSettings {
         settings_schema_version: default_settings_schema_version(),
         bindings,
@@ -1257,9 +1320,12 @@ pub fn get_default_settings() -> AppSettings {
         google_oauth_client_id: None,
         google_notes_agent: Default::default(),
         google_docs_layout: Default::default(),
+        google_docs_rollover: Default::default(),
+        google_docs_pageless: default_google_docs_pageless(),
         notes_prompts: Vec::new(),
         meeting_notes_prompt_id: None,
         assisted_notes_notes_prompt_id: None,
+        live_type: Default::default(),
     }
 }
 
@@ -2134,6 +2200,8 @@ mod tests {
             "dictate_with_post_process",
             "assisted_notes",
             "assisted_notes_with_post_process",
+            "live_type",
+            "continue_notes_doc",
             "cancel",
         ];
         let mut shortcuts: Vec<&str> = ids
@@ -2290,6 +2358,15 @@ mod tests {
 
     /// Spoken languages backfilled for an onboarded upgrader with these stored
     /// settings (merged over the defaults, as a stored file deserializes).
+    #[test]
+    fn settings_saved_before_pageless_existed_get_pageless_docs() {
+        assert!(backfilled(serde_json::json!({})).google_docs_pageless);
+        assert!(get_default_settings().google_docs_pageless);
+        assert!(
+            !backfilled(serde_json::json!({ "google_docs_pageless": false })).google_docs_pageless
+        );
+    }
+
     fn backfilled(stored: serde_json::Value) -> AppSettings {
         let mut raw = serde_json::json!({
             "onboarding_completed": true,

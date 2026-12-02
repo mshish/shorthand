@@ -175,7 +175,7 @@ export const NotesAgentRows: React.FC<NotesAgentRowProps> = ({
             <SettingContainer
               key={field}
               title={t("settings.notes.agent.provider.title")}
-              description={t("settings.notes.agent.provider.description")}
+              description=""
               descriptionMode="inline"
               grouped={grouped}
             >

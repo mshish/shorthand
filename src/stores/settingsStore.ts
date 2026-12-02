@@ -9,6 +9,7 @@ import type {
   TranscribeAcceleratorSetting,
   DictationSettings,
   AssistedNotesSettings,
+  LiveTypeSettings,
   SystemAudioAvailability,
   SystemAudioDevice,
   ShortcutActivation,
@@ -16,6 +17,7 @@ import type {
   CredentialStatus,
   LanguageDetectionMode,
   GoogleDocsLayout,
+  GoogleDocsRollover,
   NotesAgent,
   NotesTarget,
 } from "@/bindings";
@@ -157,6 +159,15 @@ const settingUpdaters: {
     );
     if (result.status === "error") notify({ title: result.error });
   },
+  // Saved before the folder for daily or weekly docs is made, as the layout is.
+  google_docs_rollover: async (value) => {
+    const result = await commands.changeGoogleDocsRolloverSetting(
+      value as GoogleDocsRollover,
+    );
+    if (result.status === "error") notify({ title: result.error });
+  },
+  google_docs_pageless: (value) =>
+    commands.changeGoogleDocsPagelessSetting(value as boolean),
   google_notes_agent: async (value) => {
     const result = await commands.changeGoogleNotesAgentSetting(
       value as NotesAgent,
@@ -314,6 +325,14 @@ const settingUpdaters: {
   assisted_notes: async (value) => {
     const result = await commands.changeAssistedNotesSettings(
       value as AssistedNotesSettings,
+    );
+    if (result.status === "error") {
+      throw new Error(result.error);
+    }
+  },
+  live_type: async (value) => {
+    const result = await commands.changeLiveTypeSettings(
+      value as LiveTypeSettings,
     );
     if (result.status === "error") {
       throw new Error(result.error);

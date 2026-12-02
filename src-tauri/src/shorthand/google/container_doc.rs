@@ -190,6 +190,48 @@ async fn create_meeting_doc_at(
         .ok_or_else(|| "Drive created the meeting's doc but returned no id".into())
 }
 
+/// Switches a doc Shorthand has just created to pageless (the "Pageless docs"
+/// setting). Only ever called on a doc made a moment ago, so it never
+/// changes the layout of a doc the user chose or already wrote in.
+pub async fn make_pageless(
+    http: &reqwest::Client,
+    access_token: &str,
+    document_id: &str,
+) -> Result<(), String> {
+    make_pageless_at(http, GOOGLE_DOCS_API_BASE, access_token, document_id).await
+}
+
+fn pageless_request() -> serde_json::Value {
+    serde_json::json!({
+        "requests": [{
+            "updateDocumentStyle": {
+                "documentStyle": { "documentFormat": { "documentMode": "PAGELESS" } },
+                "fields": "documentFormat.documentMode",
+            }
+        }]
+    })
+}
+
+async fn make_pageless_at(
+    http: &reqwest::Client,
+    docs_base: &str,
+    access_token: &str,
+    document_id: &str,
+) -> Result<(), String> {
+    let response = http
+        .post(format!(
+            "{docs_base}/v1/documents/{document_id}:batchUpdate"
+        ))
+        .bearer_auth(access_token)
+        .json(&pageless_request())
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    ensure_success(response, "Making the Google Doc pageless")
+        .await
+        .map(|_| ())
+}
+
 /// Renames a meeting's own doc once the notes engine has named the meeting.
 /// The doc is one the app made, so the `drive.file` scope reaches it.
 pub async fn rename_file(
@@ -452,6 +494,33 @@ mod tests {
                 "name": "Meeting 2026-11-25 0930",
                 "mimeType": "application/vnd.google-apps.document",
                 "parents": ["f1"],
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_new_doc_is_made_pageless_with_one_style_update() {
+        let (docs, seen) = serve(vec![Route::json(
+            "POST /v1/documents/new-doc:batchUpdate",
+            200,
+            r#"{"documentId":"new-doc","replies":[{}]}"#,
+        )])
+        .await;
+        make_pageless_at(&client(), &docs, "token", "new-doc")
+            .await
+            .unwrap();
+        let seen = seen.await.unwrap();
+        assert_eq!(seen.len(), 1);
+        let body: serde_json::Value = serde_json::from_str(&seen[0].body).unwrap();
+        assert_eq!(
+            body,
+            serde_json::json!({
+                "requests": [{
+                    "updateDocumentStyle": {
+                        "documentStyle": { "documentFormat": { "documentMode": "PAGELESS" } },
+                        "fields": "documentFormat.documentMode",
+                    }
+                }]
             })
         );
     }

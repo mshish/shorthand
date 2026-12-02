@@ -452,6 +452,62 @@
   outline: 2px solid var(--s-accent);
   outline-offset: 1px;
 }
+/* Live typing is on: a keyboard glyph right of the waveform, in the accent so
+   it reads as "your keystrokes are going somewhere". Not a control, but the
+   same 22px box and 13px glyph as .sdoc so the two balance. */
+.skbd {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  box-sizing: border-box;
+  height: 22px;
+  min-width: 22px;
+  padding: 0 4px;
+  color: var(--s-accent);
+}
+.skbd svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+/* The centre item flanked by the doc glyph (left) and the keyboard glyph
+   (right). Equal flexible tracks size to the wider slot, and each slot is at
+   least one glyph wide, so with one glyph the other side is padded to match
+   and the centre item stays exactly centred, at its own size. */
+.smid {
+  display: grid;
+  grid-template-columns: minmax(28px, 1fr) auto minmax(28px, 1fr);
+  align-items: center;
+}
+.smid-l {
+  display: flex;
+  justify-content: flex-end;
+  padding-inline-end: 6px;
+}
+.smid-r {
+  display: flex;
+  justify-content: flex-start;
+  padding-inline-start: 6px;
+}
+.smid .sdoc {
+  margin-inline-start: 0;
+}
+/* The two 28px slots widen each compact form by 56px, the same on both sides,
+   so the waveform and the side columns keep their room. The open panel is at
+   --ov-max-w already, so the doc's name gives up the room instead: the right
+   column still has to hold the timer and cancel. */
+.scard.has-glyph {
+  --ov-rest-w: 228px;
+  --ov-pill-w: 240px;
+  --ov-work-w: 272px;
+}
+.scard.open.has-glyph .sdoc {
+  max-width: 86px;
+}
+.scard.open.has-glyph .sdoc-name {
+  max-width: 58px;
+}
 
 .stimer {
   font-size: 12px;

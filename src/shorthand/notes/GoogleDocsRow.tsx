@@ -2,7 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { commands, type GoogleDocsLayout } from "@/bindings";
+import {
+  commands,
+  type GoogleDocsLayout,
+  type GoogleDocsRollover,
+} from "@/bindings";
 import { Button } from "@/components/ui/Button";
 import { SettingContainer } from "@/components/ui/SettingContainer";
 import { useSettings } from "@/hooks/useSettings";
@@ -33,6 +37,8 @@ export const GoogleDocsRow: React.FC<GoogleDocsRowProps> = ({
   const { getSetting } = useSettings();
   const layout = (getSetting("google_docs_layout") ??
     "tab_per_meeting") as GoogleDocsLayout;
+  const rollover = (getSetting("google_docs_rollover") ??
+    "never") as GoogleDocsRollover;
   const [state, setState] = useState<GoogleDocsRowState>({ phase: "loading" });
   const [actionError, setActionError] = useState<string | null>(null);
   /** Set by Cancel, so the sign-in it stops doesn't read as a failure. */
@@ -62,11 +68,11 @@ export const GoogleDocsRow: React.FC<GoogleDocsRowProps> = ({
     };
   }, [refresh]);
 
-  // On mount, and again on a change of layout, since the other layout reads
+  // On mount, and again on a change of layout or rollover, since each reads
   // another part of the status (doc or folder).
   useEffect(() => {
     refresh();
-  }, [layout, refresh]);
+  }, [layout, rollover, refresh]);
 
   const act = async (action: GoogleDocsAction) => {
     setActionError(null);
@@ -137,7 +143,7 @@ export const GoogleDocsRow: React.FC<GoogleDocsRowProps> = ({
     }
   };
 
-  const view = describeGoogleDocs(state, layout);
+  const view = describeGoogleDocs(state, layout, rollover);
   const description = actionError
     ? t("settings.notes.google.actionFailed", { error: actionError })
     : [

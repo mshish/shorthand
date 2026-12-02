@@ -504,6 +504,16 @@ mod imp {
                 {
                     continue;
                 }
+                if id == crate::shorthand::live_type::BINDING_ID
+                    && !crate::shorthand::live_type::binding_active(&settings)
+                {
+                    continue;
+                }
+                if id == crate::shorthand::google::rollover::CONTINUE_BINDING_ID
+                    && !crate::shorthand::google::rollover::continue_binding_active(&settings)
+                {
+                    continue;
+                }
 
                 match plan_fallback_binding(id, binding) {
                     ShadowPlan::Immune => immune += 1,
