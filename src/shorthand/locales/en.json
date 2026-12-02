@@ -183,6 +183,7 @@
   "settings.notes.google.client.secretPlaceholder": "Client secret",
   "settings.notes.google.client.title": "Your own Google client",
   "settings.notes.google.description": "Shorthand only sees the docs it creates or you pick.",
+  "settings.notes.google.folder.accessInfo": "Placeholder: Google access note, copy pending approval.",
   "settings.notes.google.folder.connected": "Each meeting gets a new doc in your folder.",
   "settings.notes.google.folder.connectedDaily": "A new doc each day in your folder, a tab per meeting.",
   "settings.notes.google.folder.connectedDailyNamed": "A new doc each day in \"{{name}}\", a tab per meeting.",

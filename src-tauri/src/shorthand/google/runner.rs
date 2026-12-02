@@ -14,10 +14,12 @@
 //! the same way, and hands core its id (`--google-document`, in the core
 //! release after 0.24.4), so core writes into the doc's one tab instead of adding a tab.
 //!
-//! With a daily or weekly rollover (`rollover::GoogleDocsRollover`), or
-//! when the `continue_notes_doc` shortcut armed this meeting, the app picks
-//! or makes the doc and hands core its id with `--google-tab-in` (core
-//! 0.25.1), so core adds the meeting's tab there. See `rollover.rs`.
+//! With a daily or weekly rollover (`rollover::GoogleDocsRollover`), the app
+//! picks or makes the doc and hands core its id with `--google-tab-in` (core
+//! 0.25.1), so core adds the meeting's tab there. When the
+//! `continue_notes_doc` shortcut armed this meeting, the app runs core on the
+//! last meeting's note with that meeting's doc, and core writes on in the tab
+//! it already made for the note. See `rollover.rs`.
 //!
 //! When Meeting mode's "Save transcripts" setting is on, core also gets
 //! `--google-transcript` and keeps the transcript in a "Transcript" tab: a
@@ -413,7 +415,7 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
     let connected = saved.as_ref().is_some_and(|c| match &plan {
         Plan::ConnectedDoc => c.document_id.is_some(),
         Plan::NewMeetingDoc | Plan::NewPeriodDoc { .. } => c.folder_id.is_some(),
-        Plan::TabIn(_) => true,
+        Plan::TabIn(_) | Plan::Continue { .. } => true,
     });
     let Some(saved) = saved.filter(|_| connected) else {
         return fail(
@@ -463,7 +465,12 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
             format!("Couldn't create {}: {e}", folder.display()),
         );
     }
-    let title = unique_title(&folder, started, mode);
+    // Continuing runs core on the last meeting's note again, so core finds
+    // the tab it made for that note and writes on in it.
+    let title = match &plan {
+        Plan::Continue { meeting, .. } => meeting.title.clone(),
+        _ => unique_title(&folder, started, mode),
+    };
     let note = format!("{title}.md");
     set_last_run(
         app,
@@ -473,8 +480,16 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
     );
 
     let folder_id = saved.folder_id.as_deref().unwrap_or_default();
+    // A continued meeting's own doc already has its name; a new one is
+    // named for the meeting.
+    let mut own_document_name = Some(title.clone());
     let (own_document, tab_in) = match plan {
         Plan::ConnectedDoc => (None, None),
+        Plan::Continue { doc, meeting } if meeting.own_document => {
+            own_document_name = doc.name;
+            (Some(doc.document_id), None)
+        }
+        Plan::Continue { doc, .. } => (None, Some(doc)),
         Plan::NewMeetingDoc => {
             match tauri::async_runtime::block_on(create_meeting_doc(app, &saved, folder_id, &title))
             {
@@ -508,7 +523,7 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
     // A meeting's own doc is named for the meeting; a shared doc keeps its
     // name, and the meeting goes in a new tab.
     let (shown_id, shown_name) = match (&own_document, &tab_in, saved.document_id.as_deref()) {
-        (Some(id), _, _) => (Some(id.clone()), Some(title.clone())),
+        (Some(id), _, _) => (Some(id.clone()), own_document_name),
         (None, Some(doc), _) => (Some(doc.document_id.clone()), doc.name.clone()),
         (None, None, Some(id)) => (
             Some(id.to_string()),
@@ -520,6 +535,10 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
         .as_deref()
         .map(|id| ShownDestination::show(app, shown_name.clone(), id));
     // What the continue shortcut goes back to next time.
+    state.last_meeting = shown_id.as_ref().map(|_| rollover::LastMeeting {
+        title: title.clone(),
+        own_document: own_document.is_some(),
+    });
     state.last = shown_id.map(|document_id| KnownDoc {
         document_id,
         name: shown_name,
@@ -538,23 +557,29 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
         (chrono::Local::now() - started).num_milliseconds()
     );
 
-    let init = engine
-        .command()
-        .args(["init-note", "--vault"])
-        .arg(&folder)
-        .args(["--note", note.as_str(), "--title", title.as_str()])
-        .stdin(Stdio::null())
-        .output();
+    // A continued meeting's note is already there, and init-note refuses to
+    // overwrite a note. Only a missing one (the app data folder was cleared)
+    // is made again.
+    let init = (!folder.join(&note).exists()).then(|| {
+        engine
+            .command()
+            .args(["init-note", "--vault"])
+            .arg(&folder)
+            .args(["--note", note.as_str(), "--title", title.as_str()])
+            .stdin(Stdio::null())
+            .output()
+    });
     match init {
-        Ok(output) if output.status.success() => {}
-        Ok(output) => {
+        None => {}
+        Some(Ok(output)) if output.status.success() => {}
+        Some(Ok(output)) => {
             let stderr: Vec<String> = String::from_utf8_lossy(&output.stderr)
                 .lines()
                 .map(String::from)
                 .collect();
             return fail(title, failure_message(&stderr, output.status.code()));
         }
-        Err(e) => return fail(title, format!("Couldn't start the notes engine: {e}")),
+        Some(Err(e)) => return fail(title, format!("Couldn't start the notes engine: {e}")),
     }
 
     let guidance_file = match write_guidance_file(app, &folder, &title, mode) {
@@ -562,8 +587,8 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
         Err(message) => return fail(title, message),
     };
     // Weekly docs group meetings under a tab per week. A continued meeting
-    // in a weekly setup goes under its own week's tab in that doc too, so
-    // the doc keeps one shape.
+    // writes on in its existing tab; the week only applies if core has to
+    // make that tab again (it was deleted), so the doc keeps one shape.
     let week = (settings.google_docs_layout == super::GoogleDocsLayout::TabPerMeeting
         && settings.google_docs_rollover == rollover::GoogleDocsRollover::Weekly)
         .then(|| rollover::week_tab_title(started.date_naive()));

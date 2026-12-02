@@ -5,11 +5,13 @@
 //!   meeting notes folder, and each meeting gets a new tab in it. `Never`
 //!   keeps every meeting in the one connected doc, as before.
 //! - **Continue**: with nothing recording, the `continue_notes_doc` shortcut
-//!   starts a meeting that adds its tab to the doc the last meeting wrote to,
-//!   whatever the layout and rollover say. In "a doc per meeting" that is the
-//!   last meeting's own doc; in "a tab per meeting" it is the doc the last tab
-//!   went into, which differs from today's only across a rollover. During a
-//!   capture it only says "Already taking notes".
+//!   starts a meeting that picks up the last meeting's notes where they are,
+//!   whatever the layout and rollover say now. In "a tab per meeting" that is
+//!   the last meeting's tab; in "a doc per meeting" it is the last meeting's
+//!   own doc. The app runs core again on the last meeting's note with the same
+//!   doc, and core keeps writing the tab it made for that note (its capture
+//!   state is keyed by the note). During a capture it only says "Already
+//!   taking notes".
 //!
 //! The period and the last doc are kept in the app's data folder, not in
 //! `google-credentials.json`, whose bytes are a contract with core.
@@ -81,6 +83,21 @@ pub struct RolloverState {
     pub period: Option<PeriodDoc>,
     /// The doc the last meeting's notes went into.
     pub last: Option<KnownDoc>,
+    /// The last meeting itself, so continuing writes on in its tab or doc.
+    /// Absent in state saved before it existed; continuing then adds a tab
+    /// to `last`, as it used to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_meeting: Option<LastMeeting>,
+}
+
+/// What core needs to pick the last meeting's notes up again.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct LastMeeting {
+    /// The note's title, which is also its file name without `.md`.
+    pub title: String,
+    /// Whether the meeting had a doc of its own (`--google-document`)
+    /// rather than a tab in a shared doc (`--google-tab-in`).
+    pub own_document: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -131,6 +148,8 @@ pub enum Plan {
     /// A new tab in this period's doc, made first in the folder under
     /// `name` (`--google-tab-in`).
     NewPeriodDoc { key: String, name: String },
+    /// The last meeting's notes again: its note, in its tab or its own doc.
+    Continue { doc: KnownDoc, meeting: LastMeeting },
 }
 
 impl Plan {
@@ -150,8 +169,15 @@ pub fn plan(
     folder_id: Option<&str>,
 ) -> Plan {
     if continuing {
-        if let Some(last) = &state.last {
-            return Plan::TabIn(last.clone());
+        match (&state.last, &state.last_meeting) {
+            (Some(doc), Some(meeting)) => {
+                return Plan::Continue {
+                    doc: doc.clone(),
+                    meeting: meeting.clone(),
+                }
+            }
+            (Some(doc), None) => return Plan::TabIn(doc.clone()),
+            (None, _) => {}
         }
     }
     if layout == GoogleDocsLayout::DocPerMeeting {
@@ -365,6 +391,14 @@ mod tests {
                 document_id: id.into(),
                 name: Some("Last".into()),
             }),
+            last_meeting: None,
+        }
+    }
+
+    fn last_meeting(own_document: bool) -> LastMeeting {
+        LastMeeting {
+            title: "Meeting 2026-11-30 0900".into(),
+            own_document,
         }
     }
 
@@ -453,7 +487,74 @@ mod tests {
     }
 
     #[test]
-    fn continuing_adds_a_tab_to_the_last_doc_in_either_layout() {
+    fn continuing_in_a_tab_per_meeting_goes_back_to_the_last_meetings_tab() {
+        let mut state = state_with(None, Some("week-doc"));
+        state.last_meeting = Some(last_meeting(false));
+        // Whatever the rollover says now, even across a new day or week.
+        for rollover in [
+            GoogleDocsRollover::Never,
+            GoogleDocsRollover::Daily,
+            GoogleDocsRollover::Weekly,
+        ] {
+            let plan = plan(
+                GoogleDocsLayout::TabPerMeeting,
+                rollover,
+                date(2026, 12, 7),
+                true,
+                &state,
+                Some("f"),
+            );
+            assert_eq!(
+                plan,
+                Plan::Continue {
+                    doc: state.last.clone().unwrap(),
+                    meeting: last_meeting(false),
+                },
+                "{rollover:?}"
+            );
+            assert!(!plan.needs_folder());
+        }
+    }
+
+    #[test]
+    fn continuing_in_a_doc_per_meeting_goes_back_to_the_last_meetings_doc() {
+        let mut state = state_with(None, Some("meeting-doc"));
+        state.last_meeting = Some(last_meeting(true));
+        let plan = plan(
+            GoogleDocsLayout::DocPerMeeting,
+            GoogleDocsRollover::Never,
+            date(2026, 12, 1),
+            true,
+            &state,
+            Some("f"),
+        );
+        assert_eq!(
+            plan,
+            Plan::Continue {
+                doc: state.last.clone().unwrap(),
+                meeting: last_meeting(true),
+            }
+        );
+        assert!(!plan.needs_folder());
+    }
+
+    #[test]
+    fn an_ordinary_meeting_ignores_the_last_meeting() {
+        let mut state = state_with(None, Some("meeting-doc"));
+        state.last_meeting = Some(last_meeting(true));
+        let plan = plan(
+            GoogleDocsLayout::DocPerMeeting,
+            GoogleDocsRollover::Never,
+            date(2026, 12, 1),
+            false,
+            &state,
+            Some("f"),
+        );
+        assert_eq!(plan, Plan::NewMeetingDoc);
+    }
+
+    #[test]
+    fn continuing_from_state_saved_before_last_meeting_adds_a_tab_to_the_last_doc() {
         let state = state_with(None, Some("last-doc"));
         for (layout, rollover) in [
             (GoogleDocsLayout::DocPerMeeting, GoogleDocsRollover::Never),
@@ -497,6 +598,20 @@ mod tests {
         );
         write(&path, &state).unwrap();
         assert_eq!(read(&path), state);
+        let state = RolloverState {
+            last_meeting: Some(last_meeting(true)),
+            ..state
+        };
+        write(&path, &state).unwrap();
+        assert_eq!(read(&path), state);
+        // A file from before `last_meeting` still reads.
+        std::fs::write(
+            &path,
+            br#"{"period":null,"last":{"document_id":"d","name":null}}"#,
+        )
+        .unwrap();
+        assert_eq!(read(&path).last_meeting, None);
+        assert!(read(&path).last.is_some());
         std::fs::write(&path, b"not json").unwrap();
         assert_eq!(read(&path), RolloverState::default());
     }
