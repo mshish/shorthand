@@ -9,6 +9,8 @@
 //! provider and the endpoint's origin, the same slot the Obsidian plugin
 //! saves to, so a key added in either place works in both.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use url::Url;
@@ -57,6 +59,8 @@ pub struct NotesAgent {
     pub claude_model: String,
     pub codex_model: String,
     pub cursor_model: String,
+    pub claude_efforts: BTreeMap<String, String>,
+    pub codex_efforts: BTreeMap<String, String>,
     /// The program for "Another app": any ACP agent over standard I/O.
     pub acp_program: String,
     /// Split on whitespace by core, as the plugin's arguments field is.
@@ -115,11 +119,25 @@ impl NotesAgent {
         };
         match self.backend {
             NotesAgentBackend::Claude => {
-                flag("claude-model", trimmed(&self.claude_model));
+                let model = trimmed(&self.claude_model);
+                flag("claude-model", model);
+                flag(
+                    "claude-effort",
+                    model
+                        .and_then(|id| self.claude_efforts.get(id))
+                        .and_then(|effort| trimmed(effort)),
+                );
                 Ok(prepend(args, "claude"))
             }
             NotesAgentBackend::Codex => {
-                flag("codex-model", trimmed(&self.codex_model));
+                let model = trimmed(&self.codex_model);
+                flag("codex-model", model);
+                flag(
+                    "codex-effort",
+                    model
+                        .and_then(|id| self.codex_efforts.get(id))
+                        .and_then(|effort| trimmed(effort)),
+                );
                 Ok(prepend(args, "codex"))
             }
             NotesAgentBackend::Cursor => {
@@ -172,6 +190,7 @@ impl ListableBackend {
 pub struct NotesModel {
     pub id: String,
     pub display_name: String,
+    pub efforts: Vec<String>,
 }
 
 /// What `shorthand-notes models` found. Signed out is kept apart from a
@@ -197,6 +216,8 @@ pub enum NotesModelList {
 struct CoreModel {
     id: String,
     display_name: String,
+    #[serde(default)]
+    efforts: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -234,6 +255,7 @@ pub fn parse_models_output(stdout: &str) -> NotesModelList {
                 .map(|m| NotesModel {
                     id: m.id,
                     display_name: m.display_name,
+                    efforts: m.efforts,
                 })
                 .collect(),
         },
@@ -286,13 +308,14 @@ mod tests {
     fn models_output_keeps_signed_out_apart_from_a_failed_fetch() {
         assert_eq!(
             parse_models_output(
-                r#"{"catalog":{"models":[{"id":"opus","displayName":"Opus 5.5","description":"","efforts":[]}],"signedIn":true,"account":"me"}}"#
+                r#"{"catalog":{"models":[{"id":"opus","displayName":"Opus 5.5","description":"","efforts":["high"]}],"signedIn":true,"account":"me"}}"#
             ),
             NotesModelList::Listed {
                 signed_in: true,
                 models: vec![NotesModel {
                     id: "opus".into(),
-                    display_name: "Opus 5.5".into()
+                    display_name: "Opus 5.5".into(),
+                    efforts: vec!["high".into()]
                 }],
             }
         );
@@ -333,6 +356,40 @@ mod tests {
         assert_eq!(
             cursor.capture_args().unwrap(),
             vec!["--backend", "cursor", "--cursor-model=gpt-5"]
+        );
+    }
+
+    #[test]
+    fn effort_only_applies_to_its_saved_model_and_backend() {
+        let mut settings: NotesAgent = serde_json::from_str(
+            r#"{"backend":"codex","codex_model":"sol","codex_efforts":{"sol":"ultra"},"claude_model":"opus","claude_efforts":{"opus":"high"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            settings.capture_args().unwrap(),
+            [
+                "--backend",
+                "codex",
+                "--codex-model=sol",
+                "--codex-effort=ultra"
+            ]
+        );
+        settings.codex_model.clear();
+        assert_eq!(settings.capture_args().unwrap(), ["--backend", "codex"]);
+        settings.codex_model = "other".into();
+        assert_eq!(
+            settings.capture_args().unwrap(),
+            ["--backend", "codex", "--codex-model=other"]
+        );
+        settings.backend = NotesAgentBackend::Claude;
+        assert_eq!(
+            settings.capture_args().unwrap(),
+            [
+                "--backend",
+                "claude",
+                "--claude-model=opus",
+                "--claude-effort=high"
+            ]
         );
     }
 

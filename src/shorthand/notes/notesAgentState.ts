@@ -20,6 +20,8 @@ export const DEFAULT_NOTES_AGENT: NotesAgent = {
   claude_model: "",
   codex_model: "",
   cursor_model: "",
+  claude_efforts: {},
+  codex_efforts: {},
   acp_program: "",
   acp_args: "",
   acp_model: "",
@@ -246,5 +248,56 @@ export function modelRow(
       : { key: `${M}.unavailable`, values: { model: saved } },
     disabled: false,
     canRetry: false,
+  };
+}
+
+/** Only an explicitly picked, signed-in model has a known effort list. */
+export function effortRow(
+  listing: NotesModelList | undefined,
+  modelId: string,
+  saved: string,
+): Omit<ModelRow, "canRetry"> {
+  const options: ModelOption[] = [
+    {
+      value: "",
+      label: { key: "settings.notes.agent.model.placeholder" },
+      disabled: false,
+    },
+  ];
+  const E = "settings.notes.agent.effort";
+  const ready = listing?.kind === "listed" && listing.signed_in;
+  const model =
+    ready && modelId
+      ? listing.models.find(({ id }) => id === modelId)
+      : undefined;
+  const efforts = model?.efforts ?? [];
+  options.push(
+    ...efforts.map((effort) => ({
+      value: effort,
+      label: { text: effort.charAt(0).toUpperCase() + effort.slice(1) },
+      disabled: false,
+    })),
+  );
+
+  const unavailable = saved !== "" && !efforts.includes(saved);
+  if (unavailable) {
+    options.push({
+      value: saved,
+      label: model
+        ? { key: `${M}.unavailableOption`, values: { model: saved } }
+        : { text: saved },
+      disabled: true,
+    });
+  }
+  let description: Copy | null = null;
+  if (ready && !model) description = { key: `${E}.pickModel` };
+  else if (model && unavailable) description = { key: `${E}.unavailable` };
+  else if (model && efforts.length === 0)
+    description = { key: `${E}.unsupported` };
+  return {
+    options,
+    selected: saved,
+    description,
+    disabled: !model || (efforts.length === 0 && !unavailable),
   };
 }

@@ -20,6 +20,7 @@ import { useAdvanced } from "@/shorthand/useAdvanced";
 import {
   agentFields,
   agentMissingKey,
+  effortRow,
   BACKEND_LABEL_KEYS,
   MODEL_FIELDS,
   modelRow,
@@ -194,6 +195,42 @@ export const NotesAgentRows: React.FC<NotesAgentRowProps> = ({
     );
   };
 
+  const effortPickerRow = (
+    model: string,
+    field: "claude_efforts" | "codex_efforts",
+  ) => {
+    const listing = models?.backend === listable ? models?.listing : undefined;
+    const saved = Object.hasOwn(agent[field], model) ? agent[field][model] : "";
+    const row = effortRow(listing, model, saved ?? "");
+    return (
+      <SettingContainer
+        title={t("settings.notes.agent.effort.title")}
+        description={row.description ? copy(row.description) : ""}
+        descriptionMode="inline"
+        grouped={grouped}
+      >
+        <div className="ps-4">
+          <Dropdown
+            options={row.options.map((option) => ({
+              value: option.value,
+              label:
+                "text" in option.label ? option.label.text : copy(option.label),
+              disabled: option.disabled,
+            }))}
+            selectedValue={row.selected}
+            onSelect={(value) => {
+              const next = { ...agent[field], [model]: value };
+              if (value === "") delete next[model];
+              return save({ [field]: next });
+            }}
+            disabled={row.disabled || saving}
+            className="w-64"
+          />
+        </div>
+      </SettingContainer>
+    );
+  };
+
   const textRow = (field: AgentTextField) => {
     const copy = TEXT_FIELD_KEYS[field];
     const required =
@@ -320,7 +357,18 @@ export const NotesAgentRows: React.FC<NotesAgentRowProps> = ({
           field === "codex_model" ||
           field === "cursor_model"
         ) {
-          return modelPickerRow(field);
+          const effortField =
+            field === "claude_model"
+              ? "claude_efforts"
+              : field === "codex_model"
+                ? "codex_efforts"
+                : null;
+          return (
+            <React.Fragment key={field}>
+              {modelPickerRow(field)}
+              {effortField && effortPickerRow(agent[field], effortField)}
+            </React.Fragment>
+          );
         }
         return textRow(field);
       })}

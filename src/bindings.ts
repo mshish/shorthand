@@ -1995,7 +1995,7 @@ export type ModelUnloadTimeout = "never" | "immediately" | "min_2" | "min_5" | "
  * Codex to Cursor doesn't carry a Codex model name across. Blank means the
  * tool's own default, except for the API key, which has no default.
  */
-export type NotesAgent = { backend: NotesAgentBackend; claude_model: string; codex_model: string; cursor_model: string;
+export type NotesAgent = { backend: NotesAgentBackend; claude_model: string; codex_model: string; cursor_model: string; claude_efforts: Partial<{ [key in string]: string }>; codex_efforts: Partial<{ [key in string]: string }>; 
 /**
  * The program for "Another app": any ACP agent over standard I/O.
  */
@@ -2021,19 +2021,19 @@ export type NotesDestination = {
  */
 name: string | null }
 export type NotesLlmProvider = "openai" | "anthropic" | "ollama" | "openai-compatible"
-export type NotesModel = { id: string; display_name: string }
+export type NotesModel = { id: string; display_name: string; efforts: string[] }
 /**
  * What `shorthand-notes models` found. Signed out is kept apart from a
  * list that couldn't be fetched, as core keeps them: a signed-out CLI
  * still answers, with a shorter list, and the fix is to sign in, not to
  * reinstall.
  */
-export type NotesModelList = { kind: "listed"; signed_in: boolean; models: NotesModel[] } |
+export type NotesModelList = { kind: "listed"; signed_in: boolean; models: NotesModel[] } | 
 /**
  * Core's `CatalogFailureReason`: `executable-not-found`,
  * `spawn-failed`, `timeout` or `protocol`.
  */
-{ kind: "failed"; reason: string } |
+{ kind: "failed"; reason: string } | 
 /**
  * No notes engine is bundled with this build.
  */

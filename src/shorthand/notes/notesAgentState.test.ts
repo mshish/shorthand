@@ -13,6 +13,7 @@ import {
   BACKEND_LABEL_KEYS,
   DEFAULT_NOTES_AGENT,
   modelRow,
+  effortRow,
   NOTES_AGENT_BACKENDS,
   PROVIDER_LABEL_KEYS,
   withDefaults,
@@ -132,8 +133,8 @@ describe("modelRow", () => {
     kind: "listed",
     signed_in,
     models: [
-      { id: "sonnet", display_name: "Sonnet 5.5" },
-      { id: "opus", display_name: "Opus 5.5" },
+      { id: "sonnet", display_name: "Sonnet 5.5", efforts: ["low", "high"] },
+      { id: "opus", display_name: "Opus 5.5", efforts: ["high"] },
     ],
   });
 
@@ -195,6 +196,29 @@ describe("modelRow", () => {
       text: "opus",
     });
   });
+});
+
+test("effort lists only the selected model's options and retains unavailable settings", () => {
+  const listing: NotesModelList = {
+    kind: "listed",
+    signed_in: true,
+    models: [
+      { id: "opus", display_name: "Opus", efforts: ["high", "max"] },
+      { id: "haiku", display_name: "Haiku", efforts: [] },
+    ],
+  };
+  const opus = effortRow(listing, "opus", "low");
+  expect(opus.options.map(({ value }) => value)).toEqual([
+    "",
+    "high",
+    "max",
+    "low",
+  ]);
+  expect(opus.options.at(-1)?.disabled).toBe(true);
+  expect(opus.selected).toBe("low");
+  expect(opus.disabled).toBe(false);
+  expect(effortRow(listing, "haiku", "").disabled).toBe(true);
+  expect(effortRow(listing, "", "").disabled).toBe(true);
 });
 
 test("every key the row can show exists in en.json", () => {
