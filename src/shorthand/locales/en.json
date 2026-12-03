@@ -91,7 +91,7 @@
   "settings.general.shortcut.bindings.assisted_notes.name": "Assisted notes shortcut",
   "settings.general.shortcut.bindings.assisted_notes_with_post_process.description": "Optional: a dedicated shortcut that always applies AI cleanup to an assisted-notes session.",
   "settings.general.shortcut.bindings.assisted_notes_with_post_process.name": "Assisted notes AI cleanup shortcut",
-  "settings.general.shortcut.bindings.continue_notes_doc.description": "Starts a meeting whose notes go in a new tab of the doc the last meeting went into. If you are already taking notes, it does nothing. Works while Google Docs is where notes go.",
+  "settings.general.shortcut.bindings.continue_notes_doc.description": "Adds to the last meeting's notes in the same tab or doc. Does not change in-progress meetings.",
   "settings.general.shortcut.bindings.continue_notes_doc.name": "Continue in the last meeting doc",
   "settings.general.shortcut.bindings.dictate.description": "The keyboard shortcut to start and stop dictation.",
   "settings.general.shortcut.bindings.dictate.name": "Dictation shortcut",
