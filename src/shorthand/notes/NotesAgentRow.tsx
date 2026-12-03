@@ -200,7 +200,9 @@ export const NotesAgentRows: React.FC<NotesAgentRowProps> = ({
     field: "claude_efforts" | "codex_efforts",
   ) => {
     const listing = models?.backend === listable ? models?.listing : undefined;
-    const saved = Object.hasOwn(agent[field], model) ? agent[field][model] : "";
+    const saved = Object.prototype.hasOwnProperty.call(agent[field], model)
+      ? agent[field][model]
+      : "";
     const row = effortRow(listing, model, saved ?? "");
     return (
       <SettingContainer

@@ -214,7 +214,7 @@ test("effort lists only the selected model's options and retains unavailable set
     "max",
     "low",
   ]);
-  expect(opus.options.at(-1)?.disabled).toBe(true);
+  expect(opus.options[opus.options.length - 1]?.disabled).toBe(true);
   expect(opus.selected).toBe("low");
   expect(opus.disabled).toBe(false);
   expect(effortRow(listing, "haiku", "").disabled).toBe(true);

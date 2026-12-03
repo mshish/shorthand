@@ -1054,18 +1054,12 @@ mod tests {
     #[test]
     fn expand_env_vars_replaces_known_vars_and_leaves_unknown_ones() {
         std::env::set_var("TESTVAR_EXPAND", "hello");
-        assert_eq!(
-            expand_env_vars("%TESTVAR_EXPAND%\\sub"),
-            "hello\\sub"
-        );
+        assert_eq!(expand_env_vars("%TESTVAR_EXPAND%\\sub"), "hello\\sub");
         assert_eq!(
             expand_env_vars("%TESTVAR_EXPAND%\\a;%TESTVAR_EXPAND%\\b"),
             "hello\\a;hello\\b"
         );
-        assert_eq!(
-            expand_env_vars("%MISSING_VAR%"),
-            "%MISSING_VAR%"
-        );
+        assert_eq!(expand_env_vars("%MISSING_VAR%"), "%MISSING_VAR%");
         // Unclosed percent sign passes through.
         assert_eq!(expand_env_vars("C:\\%foo"), "C:\\%foo");
         std::env::remove_var("TESTVAR_EXPAND");
