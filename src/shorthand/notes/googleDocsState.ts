@@ -83,6 +83,15 @@ function lastRun(status: GoogleDocsStatus): {
 
 const FOLDER = "settings.notes.google.folder";
 
+/**
+ * The info hover beside "Meeting folder": with the `drive.file` scope,
+ * Shorthand reaches only files it made or was handed, so it works inside its
+ * own folder. Null for the single-doc row.
+ */
+export function googleDocsInfoKey(view: GoogleDocsView): string | null {
+  return view.titleKey === `${FOLDER}.rowTitle` ? `${FOLDER}.accessInfo` : null;
+}
+
 /** The connected-folder copy for each way meetings fill the folder. */
 const FOLDER_CONNECTED: Record<
   "doc_per_meeting" | "daily" | "weekly",
