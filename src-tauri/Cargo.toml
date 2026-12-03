@@ -1,6 +1,6 @@
 [package]
 name = "shorthand"
-version = "0.11.0"
+version = "0.12.0"
 description = "Shorthand"
 authors = ["cjpais"]
 edition = "2021"
