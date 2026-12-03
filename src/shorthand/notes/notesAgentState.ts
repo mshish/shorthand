@@ -177,6 +177,8 @@ export type ModelRow = {
   disabled: boolean;
   /** Whether "Check again" is worth offering: something the user can fix. */
   canRetry: boolean;
+  /** Whether to link the setup guide: the tool is missing or signed out. */
+  needsSetup: boolean;
 };
 
 const M = "settings.notes.agent.models";
@@ -209,12 +211,17 @@ export function modelRow(
           },
         ]
       : [];
-  const blocked = (description: Copy, canRetry: boolean): ModelRow => ({
+  const blocked = (
+    description: Copy,
+    canRetry: boolean,
+    needsSetup = false,
+  ): ModelRow => ({
     options: [defaultOption, ...savedOption(false)],
     selected: saved,
     description,
     disabled: true,
     canRetry,
+    needsSetup,
   });
 
   if (listing === undefined) return blocked({ key: `${M}.loading` }, false);
@@ -223,12 +230,12 @@ export function modelRow(
   if (listing.kind === "failed") {
     // Not found has its own fix (install it); spawn failures, timeouts and
     // unreadable answers all come down to "try again".
-    const which =
-      listing.reason === "executable-not-found" ? "notFound" : "failed";
-    return blocked({ key: `${M}.${which}.${backend}` }, true);
+    const notFound = listing.reason === "executable-not-found";
+    const which = notFound ? "notFound" : "failed";
+    return blocked({ key: `${M}.${which}.${backend}` }, true, notFound);
   }
   if (!listing.signed_in) {
-    return blocked({ key: `${M}.signedOut.${backend}` }, true);
+    return blocked({ key: `${M}.signedOut.${backend}` }, true, true);
   }
 
   const known = saved === "" || listing.models.some((m) => m.id === saved);
@@ -248,6 +255,7 @@ export function modelRow(
       : { key: `${M}.unavailable`, values: { model: saved } },
     disabled: false,
     canRetry: false,
+    needsSetup: false,
   };
 }
 
@@ -256,7 +264,7 @@ export function effortRow(
   listing: NotesModelList | undefined,
   modelId: string,
   saved: string,
-): Omit<ModelRow, "canRetry"> {
+): Omit<ModelRow, "canRetry" | "needsSetup"> {
   const options: ModelOption[] = [
     {
       value: "",

@@ -146,6 +146,7 @@ describe("modelRow", () => {
     expect(row.description).toBe(null);
     expect(row.disabled).toBe(false);
     expect(row.canRetry).toBe(false);
+    expect(row.needsSetup).toBe(false);
   });
 
   test("a saved model the list no longer has stays, flagged, not swapped", () => {
@@ -168,22 +169,29 @@ describe("modelRow", () => {
     const row = modelRow("cursor", listed(false), "");
     expect(row.disabled).toBe(true);
     expect(row.canRetry).toBe(true);
+    expect(row.needsSetup).toBe(true);
     expect(row.description?.key).toBe(
       "settings.notes.agent.models.signedOut.cursor",
     );
   });
 
   test("a missing CLI gets its own message; other failures say try again", () => {
-    expect(
-      modelRow("codex", { kind: "failed", reason: "executable-not-found" }, "")
-        .description?.key,
-    ).toBe("settings.notes.agent.models.notFound.codex");
+    const notFound = modelRow(
+      "codex",
+      { kind: "failed", reason: "executable-not-found" },
+      "",
+    );
+    expect(notFound.description?.key).toBe(
+      "settings.notes.agent.models.notFound.codex",
+    );
+    expect(notFound.needsSetup).toBe(true);
     for (const reason of ["spawn-failed", "timeout", "protocol"]) {
       const row = modelRow("claude", { kind: "failed", reason }, "");
       expect(row.description?.key).toBe(
         "settings.notes.agent.models.failed.claude",
       );
       expect(row.canRetry).toBe(true);
+      expect(row.needsSetup).toBe(false);
     }
   });
 
@@ -191,6 +199,7 @@ describe("modelRow", () => {
     const row = modelRow("claude", undefined, "opus");
     expect(row.disabled).toBe(true);
     expect(row.canRetry).toBe(false);
+    expect(row.needsSetup).toBe(false);
     expect(row.description?.key).toBe("settings.notes.agent.models.loading");
     expect(row.options[row.options.length - 1]?.label).toEqual({
       text: "opus",

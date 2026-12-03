@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { listen } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   commands,
   type CredentialStatus,
@@ -17,6 +18,7 @@ import { Input } from "@/components/ui/Input";
 import { SettingContainer } from "@/components/ui/SettingContainer";
 import { useSettings } from "@/hooks/useSettings";
 import { useAdvanced } from "@/shorthand/useAdvanced";
+import { SETUP_GUIDE_URL } from "@/shorthand/settings/NoteTakingSetupNote";
 import {
   agentFields,
   agentMissingKey,
@@ -169,6 +171,15 @@ export const NotesAgentRows: React.FC<NotesAgentRowProps> = ({
         grouped={grouped}
       >
         <div className="flex items-center gap-2 ps-4">
+          {row.needsSetup && (
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={() => openUrl(SETUP_GUIDE_URL)}
+            >
+              {t("settings.notetaking.setup.button")}
+            </Button>
+          )}
           {row.canRetry && (
             <Button
               variant="secondary"

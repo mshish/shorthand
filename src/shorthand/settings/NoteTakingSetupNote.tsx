@@ -10,7 +10,7 @@ import { SettingContainer } from "@/components/ui/SettingContainer";
  * at; the rest of the guide is a scroll away. `docs/AI_NOTE_TAKING.md` is the
  * same guide in this repository, for readers who are already on GitHub.
  */
-const SETUP_GUIDE_URL = "https://shorthand.ing/setup#step-1";
+export const SETUP_GUIDE_URL = "https://shorthand.ing/setup#step-1";
 
 interface NoteTakingSetupNoteProps {
   grouped?: boolean;
