@@ -9,6 +9,7 @@ import en from "../locales/en.json";
 import {
   describeGoogleDocs,
   GOOGLE_ACTION_LABEL_KEYS,
+  googleDocsInfoKey,
   type GoogleDocsRowState,
 } from "./googleDocsState";
 
@@ -222,6 +223,24 @@ describe("describeGoogleDocs", () => {
     ).toBe("settings.notes.google.rowTitle");
   });
 
+  test("only the meeting folder row explains Google's access", () => {
+    expect(
+      googleDocsInfoKey(
+        describeGoogleDocs(ready(status()), "doc_per_meeting", "never"),
+      ),
+    ).toBe("settings.notes.google.folder.accessInfo");
+    expect(
+      googleDocsInfoKey(
+        describeGoogleDocs(ready(status()), "tab_per_meeting", "weekly"),
+      ),
+    ).toBe("settings.notes.google.folder.accessInfo");
+    expect(
+      googleDocsInfoKey(
+        describeGoogleDocs(ready(status()), "tab_per_meeting", "never"),
+      ),
+    ).toBe(null);
+  });
+
   test("one doc keeps its own title", () => {
     expect(describeGoogleDocs(ready(status())).titleKey).toBe(
       "settings.notes.google.rowTitle",
@@ -238,6 +257,8 @@ describe("describeGoogleDocs", () => {
           expect(typeof strings[view.descriptionKey]).toBe("string");
           if (view.lastRunKey)
             expect(typeof strings[view.lastRunKey]).toBe("string");
+          const infoKey = googleDocsInfoKey(view);
+          if (infoKey) expect(typeof strings[infoKey]).toBe("string");
         }
       }
     }

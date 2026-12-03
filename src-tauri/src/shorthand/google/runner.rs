@@ -14,10 +14,12 @@
 //! the same way, and hands core its id (`--google-document`, in the core
 //! release after 0.24.4), so core writes into the doc's one tab instead of adding a tab.
 //!
-//! With a daily or weekly rollover (`rollover::GoogleDocsRollover`), or
-//! when the `continue_notes_doc` shortcut armed this meeting, the app picks
-//! or makes the doc and hands core its id with `--google-tab-in` (core
-//! 0.25.1), so core adds the meeting's tab there. See `rollover.rs`.
+//! With a daily or weekly rollover (`rollover::GoogleDocsRollover`), the app
+//! picks or makes the doc and hands core its id with `--google-tab-in` (core
+//! 0.25.1), so core adds the meeting's tab there. When the
+//! `continue_notes_doc` shortcut armed this meeting, the app runs core on the
+//! last meeting's note with that meeting's doc, and core writes on in the tab
+//! it already made for the note. See `rollover.rs`.
 //!
 //! When Meeting mode's "Save transcripts" setting is on, core also gets
 //! `--google-transcript` and keeps the transcript in a "Transcript" tab: a
@@ -178,9 +180,96 @@ impl EngineCommand {
             use std::os::windows::process::CommandExt;
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             command.creation_flags(CREATE_NO_WINDOW);
+            // The app can launch from the installer's "Launch" button, whose
+            // process inherits a narrow PATH from the installer rather than
+            // the user's full PATH. HKCU\Environment\PATH is where Windows
+            // stores user-level PATH entries (added by tools like Codex or
+            // Claude that install to %LOCALAPPDATA%); a Start-menu launch
+            // expands it, but an installer-spawned launch does not. Merging it
+            // in here makes CLIs the notes engine has to find (codex, claude,
+            // cursor) discoverable on the first launch, not only after a
+            // manual restart.
+            if let Some(merged) = windows_user_path() {
+                command.env("PATH", merged);
+            }
         }
         command
     }
+}
+
+/// Builds the PATH the notes engine should run with, merging the current
+/// process PATH with `HKCU\Environment\PATH` from the registry. Returns
+/// `None` when the registry read fails, leaving the process PATH unchanged.
+///
+/// This is only needed on Windows. When the app is launched from the
+/// installer's "Launch" button, the process inherits a narrow PATH from the
+/// installer; the user's PATH additions (where tools like `codex` or `claude`
+/// live) are in `HKCU\Environment` but are not expanded into that inherited
+/// PATH. `windows_user_path` reads them and merges them in so the notes
+/// engine can find user-installed CLIs on the first launch.
+#[cfg(windows)]
+fn windows_user_path() -> Option<String> {
+    use winreg::enums::HKEY_CURRENT_USER;
+    use winreg::RegKey;
+    let env = RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey("Environment")
+        .ok()?;
+    let user_path: String = env.get_value("PATH").ok()?;
+    // Expand %USERPROFILE% and similar variables that appear in registry PATH
+    // entries, the same way Windows expands them on a normal login.
+    let expanded = expand_env_vars(&user_path);
+    let process_path = std::env::var("PATH").unwrap_or_default();
+    // Append user entries that are not already in the process PATH. The
+    // separator is `;` on Windows.
+    let mut merged = process_path.clone();
+    for entry in expanded.split(';') {
+        let entry = entry.trim();
+        if entry.is_empty() {
+            continue;
+        }
+        // Case-insensitive check: Windows paths are case-insensitive.
+        let already = process_path
+            .split(';')
+            .any(|p| p.trim().eq_ignore_ascii_case(entry));
+        if !already {
+            if !merged.is_empty() {
+                merged.push(';');
+            }
+            merged.push_str(entry);
+        }
+    }
+    Some(merged)
+}
+
+/// Expands `%VAR%` references in `s` using the current process environment.
+/// Unknown variables are left as-is, matching Windows' own behaviour.
+#[cfg(windows)]
+fn expand_env_vars(s: &str) -> String {
+    let mut result = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(start) = rest.find('%') {
+        result.push_str(&rest[..start]);
+        rest = &rest[start + 1..];
+        if let Some(end) = rest.find('%') {
+            let var = &rest[..end];
+            rest = &rest[end + 1..];
+            match std::env::var(var) {
+                Ok(val) => result.push_str(&val),
+                Err(_) => {
+                    result.push('%');
+                    result.push_str(var);
+                    result.push('%');
+                }
+            }
+        } else {
+            // Unclosed `%` — leave it verbatim.
+            result.push('%');
+            result.push_str(rest);
+            rest = "";
+        }
+    }
+    result.push_str(rest);
+    result
 }
 
 fn resolve_engine(
@@ -413,7 +502,7 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
     let connected = saved.as_ref().is_some_and(|c| match &plan {
         Plan::ConnectedDoc => c.document_id.is_some(),
         Plan::NewMeetingDoc | Plan::NewPeriodDoc { .. } => c.folder_id.is_some(),
-        Plan::TabIn(_) => true,
+        Plan::TabIn(_) | Plan::Continue { .. } => true,
     });
     let Some(saved) = saved.filter(|_| connected) else {
         return fail(
@@ -463,7 +552,12 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
             format!("Couldn't create {}: {e}", folder.display()),
         );
     }
-    let title = unique_title(&folder, started, mode);
+    // Continuing runs core on the last meeting's note again, so core finds
+    // the tab it made for that note and writes on in it.
+    let title = match &plan {
+        Plan::Continue { meeting, .. } => meeting.title.clone(),
+        _ => unique_title(&folder, started, mode),
+    };
     let note = format!("{title}.md");
     set_last_run(
         app,
@@ -473,8 +567,16 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
     );
 
     let folder_id = saved.folder_id.as_deref().unwrap_or_default();
+    // A continued meeting's own doc already has its name; a new one is
+    // named for the meeting.
+    let mut own_document_name = Some(title.clone());
     let (own_document, tab_in) = match plan {
         Plan::ConnectedDoc => (None, None),
+        Plan::Continue { doc, meeting } if meeting.own_document => {
+            own_document_name = doc.name;
+            (Some(doc.document_id), None)
+        }
+        Plan::Continue { doc, .. } => (None, Some(doc)),
         Plan::NewMeetingDoc => {
             match tauri::async_runtime::block_on(create_meeting_doc(app, &saved, folder_id, &title))
             {
@@ -508,7 +610,7 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
     // A meeting's own doc is named for the meeting; a shared doc keeps its
     // name, and the meeting goes in a new tab.
     let (shown_id, shown_name) = match (&own_document, &tab_in, saved.document_id.as_deref()) {
-        (Some(id), _, _) => (Some(id.clone()), Some(title.clone())),
+        (Some(id), _, _) => (Some(id.clone()), own_document_name),
         (None, Some(doc), _) => (Some(doc.document_id.clone()), doc.name.clone()),
         (None, None, Some(id)) => (
             Some(id.to_string()),
@@ -520,6 +622,10 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
         .as_deref()
         .map(|id| ShownDestination::show(app, shown_name.clone(), id));
     // What the continue shortcut goes back to next time.
+    state.last_meeting = shown_id.as_ref().map(|_| rollover::LastMeeting {
+        title: title.clone(),
+        own_document: own_document.is_some(),
+    });
     state.last = shown_id.map(|document_id| KnownDoc {
         document_id,
         name: shown_name,
@@ -538,23 +644,29 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
         (chrono::Local::now() - started).num_milliseconds()
     );
 
-    let init = engine
-        .command()
-        .args(["init-note", "--vault"])
-        .arg(&folder)
-        .args(["--note", note.as_str(), "--title", title.as_str()])
-        .stdin(Stdio::null())
-        .output();
+    // A continued meeting's note is already there, and init-note refuses to
+    // overwrite a note. Only a missing one (the app data folder was cleared)
+    // is made again.
+    let init = (!folder.join(&note).exists()).then(|| {
+        engine
+            .command()
+            .args(["init-note", "--vault"])
+            .arg(&folder)
+            .args(["--note", note.as_str(), "--title", title.as_str()])
+            .stdin(Stdio::null())
+            .output()
+    });
     match init {
-        Ok(output) if output.status.success() => {}
-        Ok(output) => {
+        None => {}
+        Some(Ok(output)) if output.status.success() => {}
+        Some(Ok(output)) => {
             let stderr: Vec<String> = String::from_utf8_lossy(&output.stderr)
                 .lines()
                 .map(String::from)
                 .collect();
             return fail(title, failure_message(&stderr, output.status.code()));
         }
-        Err(e) => return fail(title, format!("Couldn't start the notes engine: {e}")),
+        Some(Err(e)) => return fail(title, format!("Couldn't start the notes engine: {e}")),
     }
 
     let guidance_file = match write_guidance_file(app, &folder, &title, mode) {
@@ -562,8 +674,8 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
         Err(message) => return fail(title, message),
     };
     // Weekly docs group meetings under a tab per week. A continued meeting
-    // in a weekly setup goes under its own week's tab in that doc too, so
-    // the doc keeps one shape.
+    // writes on in its existing tab; the week only applies if core has to
+    // make that tab again (it was deleted), so the doc keeps one shape.
     let week = (settings.google_docs_layout == super::GoogleDocsLayout::TabPerMeeting
         && settings.google_docs_rollover == rollover::GoogleDocsRollover::Weekly)
         .then(|| rollover::week_tab_title(started.date_naive()));
@@ -936,5 +1048,20 @@ mod tests {
             serde_json::to_value(run).unwrap(),
             serde_json::json!({"kind": "failed", "title": "Meeting", "message": "boom"})
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn expand_env_vars_replaces_known_vars_and_leaves_unknown_ones() {
+        std::env::set_var("TESTVAR_EXPAND", "hello");
+        assert_eq!(expand_env_vars("%TESTVAR_EXPAND%\\sub"), "hello\\sub");
+        assert_eq!(
+            expand_env_vars("%TESTVAR_EXPAND%\\a;%TESTVAR_EXPAND%\\b"),
+            "hello\\a;hello\\b"
+        );
+        assert_eq!(expand_env_vars("%MISSING_VAR%"), "%MISSING_VAR%");
+        // Unclosed percent sign passes through.
+        assert_eq!(expand_env_vars("C:\\%foo"), "C:\\%foo");
+        std::env::remove_var("TESTVAR_EXPAND");
     }
 }

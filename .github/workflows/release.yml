@@ -116,7 +116,11 @@ jobs:
       # 0.26.1 has --google-tab-in (shorthand-core#13), writes tables,
       # highlights, callouts and date chips into the doc (shorthand-core#14),
       # and sizes table columns to their content (shorthand-core#15).
-      notes-engine-ref: ${{ inputs.notes-engine-ref || '0.26.1' }}
+      # 0.26.2 has `models` and --claude-model, which the note taker's model
+      # picker needs (shorthand-core#16).
+      # 0.26.3 adds --claude-effort and --codex-effort, which the effort picker
+      # needs (shorthand-core#17).
+      notes-engine-ref: ${{ inputs.notes-engine-ref || '0.26.3' }}
     secrets: inherit
 
   # Tells Sentry which commits each release contains. Without it a Sentry issue

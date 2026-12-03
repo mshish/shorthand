@@ -950,6 +950,7 @@ pub fn run(cli_args: CliArgs) {
             shorthand::google::set_google_oauth_client_secret,
             shorthand::google::clear_google_oauth_client_secret,
             shorthand::google::change_google_notes_agent_setting,
+            shorthand::google::list_notes_agent_models,
             shorthand::google::set_google_notes_llm_key,
             shorthand::google::clear_google_notes_llm_key,
             shorthand::google::notes_prompts::add_notes_prompt,

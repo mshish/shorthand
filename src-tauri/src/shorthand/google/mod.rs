@@ -659,6 +659,34 @@ pub fn change_google_notes_agent_setting(
     Ok(current_status(&app))
 }
 
+/// The models a note taker offers, read from its CLI through the notes
+/// engine's `models` command, which also says whether it's signed in. Core
+/// bounds the fetch itself (20 seconds), so this only waits on the process.
+#[tauri::command]
+#[specta::specta]
+pub async fn list_notes_agent_models(
+    backend: agent::ListableBackend,
+) -> Result<agent::NotesModelList, String> {
+    let Some(engine) = runner::engine_command() else {
+        return Ok(agent::NotesModelList::NoEngine);
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let output = engine
+            .command()
+            .args(["models", "--backend", backend.as_str()])
+            .stdin(std::process::Stdio::null())
+            .output();
+        Ok(match output {
+            Ok(output) => agent::parse_models_output(&String::from_utf8_lossy(&output.stdout)),
+            Err(_) => agent::NotesModelList::Failed {
+                reason: "spawn-failed".into(),
+            },
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 fn notes_llm_slot(app: &AppHandle) -> Result<CredentialSlot, String> {
     crate::settings::get_settings(app)
         .google_notes_agent

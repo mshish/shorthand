@@ -8,11 +8,13 @@ import {
   type GoogleDocsRollover,
 } from "@/bindings";
 import { Button } from "@/components/ui/Button";
+import { InfoTooltip } from "@/components/ui/InfoTooltip";
 import { SettingContainer } from "@/components/ui/SettingContainer";
 import { useSettings } from "@/hooks/useSettings";
 import {
   describeGoogleDocs,
   GOOGLE_ACTION_LABEL_KEYS,
+  googleDocsInfoKey,
   type GoogleDocsAction,
   type GoogleDocsRowState,
 } from "./googleDocsState";
@@ -153,25 +155,52 @@ export const GoogleDocsRow: React.FC<GoogleDocsRowProps> = ({
         .filter(Boolean)
         .join(" ");
 
+  const buttons = (
+    <div className="flex flex-wrap gap-2 justify-end">
+      {view.actions.map((action, index) => (
+        <Button
+          key={action}
+          variant={index === 0 ? "primary" : "secondary"}
+          size="md"
+          onClick={() => act(action)}
+        >
+          {t(GOOGLE_ACTION_LABEL_KEYS[action])}
+        </Button>
+      ))}
+    </div>
+  );
+
+  const infoKey = googleDocsInfoKey(view);
+  if (!infoKey) {
+    return (
+      <SettingContainer
+        title={t(view.titleKey)}
+        description={description}
+        descriptionMode="inline"
+        grouped={grouped}
+      >
+        {buttons}
+      </SettingContainer>
+    );
+  }
+
+  // SettingContainer's inline layout, plus an info hover beside the title.
+  // Kept here rather than as a SettingContainer option so the upstream
+  // component stays as upstream ships it.
   return (
-    <SettingContainer
-      title={t(view.titleKey)}
-      description={description}
-      descriptionMode="inline"
-      grouped={grouped}
+    <div
+      className={`flex items-center justify-between min-h-12 px-4 p-2${
+        grouped ? "" : " rounded-lg border border-line"
+      }`}
     >
-      <div className="flex flex-wrap gap-2 justify-end">
-        {view.actions.map((action, index) => (
-          <Button
-            key={action}
-            variant={index === 0 ? "primary" : "secondary"}
-            size="md"
-            onClick={() => act(action)}
-          >
-            {t(GOOGLE_ACTION_LABEL_KEYS[action])}
-          </Button>
-        ))}
+      <div className="max-w-2/3">
+        <div className="flex items-center gap-2">
+          <h3 className="text-sm font-medium">{t(view.titleKey)}</h3>
+          <InfoTooltip text={t(infoKey)} />
+        </div>
+        <p className="text-sm">{description}</p>
       </div>
-    </SettingContainer>
+      <div className="relative">{buttons}</div>
+    </div>
   );
 };
