@@ -9,6 +9,7 @@ pub mod dictation;
 pub mod google;
 pub mod live_type;
 pub mod mode;
+pub mod msix;
 pub mod obsidian;
 pub mod overlay_error;
 pub mod overlay_fit;
