@@ -21,9 +21,12 @@ management > Product identity before building a package for the Store:
 | `MSIX_IDENTITY_NAME`          | Package/Identity/Name                   | `12345HorizonVector.Shorthand`            |
 | `MSIX_PUBLISHER`              | Package/Identity/Publisher              | `CN=00000000-0000-0000-0000-000000000000` |
 | `MSIX_PUBLISHER_DISPLAY_NAME` | Package/Properties/PublisherDisplayName | `Horizon Vector Partners LLC`             |
+| `MSIX_DISPLAY_NAME`           | Package/Properties/DisplayName          | `Shorthand Meeting Notes`                 |
 
 Unset, placeholders are used: the package installs locally but the Store will
-reject it.
+reject it. `MSIX_DISPLAY_NAME` must be one of the product's reserved names, or
+the Store rejects the package; after renaming the product, set it to the new
+name and rebuild. The Start menu name (`uap:VisualElements`) stays "Shorthand".
 
 ## Version numbers
 
