@@ -74,7 +74,12 @@ jobs:
           - platform: "macos-26" # arm64, and the Apple Intelligence SDK.
             args: "--target aarch64-apple-darwin"
             target: "aarch64-apple-darwin"
-          - platform: "macos-latest" # Intel binaries, cross-compiled from arm64.
+          # Intel binaries, cross-compiled from arm64. On macos-26 rather than
+          # macos-latest because GitHub stopped assigning hosted macos-latest
+          # runners to this repository from late November 2026 ("job was not
+          # acquired by Runner of type hosted"), while macos-26 kept being
+          # assigned.
+          - platform: "macos-26"
             args: "--target x86_64-apple-darwin"
             target: "x86_64-apple-darwin"
           # ubuntu-22.04 is out because libspa fails to compile against the

@@ -1,0 +1,86 @@
+name: "Release backfill"
+
+# Builds ONE row of release.yml's matrix into the release that already exists
+# for the version in tauri.conf.json, for when a single platform's job never
+# ran (a runner that was never assigned) and the rest of the release is
+# already published. It never creates a release, and it only touches this
+# row's assets: tauri-action uploads them by release id and merges this
+# platform into the release's existing latest.json, keeping the other entries.
+#
+# Copy the row's platform, target and args from release.yml exactly, and run it
+# from the commit the release was cut from (or one that changes only workflow
+# files), so the backfilled binary matches the rest of the release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: "Runner label, as in release.yml's matrix row (e.g. macos-26)"
+        required: true
+        type: string
+      target:
+        description: "Rust target, as in the row (e.g. x86_64-apple-darwin)"
+        required: true
+        type: string
+      args:
+        description: "Build args, as in the row (e.g. --target x86_64-apple-darwin)"
+        required: false
+        type: string
+        default: ""
+      notes-engine-ref:
+        description: "shorthand-core tag; must match what release.yml bundled for this release"
+        required: true
+        type: string
+
+jobs:
+  find-release:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    outputs:
+      release-id: ${{ steps.find.outputs.result }}
+      tag: ${{ steps.get-version.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Get version from tauri.conf.json
+        id: get-version
+        shell: bash
+        run: |
+          VERSION=$(grep -o '"version": "[^"]*"' src-tauri/tauri.conf.json | cut -d'"' -f4)
+          # Spelled as release.yml spells it; latest.json's URLs depend on it.
+          echo "tag=shorthand-v$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Find the existing release
+        id: find
+        uses: actions/github-script@v9
+        with:
+          script: |
+            // Fails if there is no release for this tag: backfill never creates one.
+            const { data } = await github.rest.repos.getReleaseByTag({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              tag: `${{ steps.get-version.outputs.tag }}`,
+            })
+            return data.id
+
+  publish-tauri:
+    permissions:
+      contents: write
+    needs: find-release
+    uses: ./.github/workflows/build.yml
+    with:
+      platform: ${{ inputs.platform }}
+      target: ${{ inputs.target }}
+      build-args: ${{ inputs.args }}
+      # The same release settings as release.yml's publish-tauri.
+      sign-binaries: false
+      sign-updates: true
+      asset-prefix: "shorthand"
+      upload-artifacts: false
+      release-id: ${{ needs.find-release.outputs.release-id }}
+      release-tag: ${{ needs.find-release.outputs.tag }}
+      no-cache: true
+      notes-engine-ref: ${{ inputs.notes-engine-ref }}
+    secrets: inherit
