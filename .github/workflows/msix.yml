@@ -1,0 +1,56 @@
+name: "MSIX (Microsoft Store)"
+
+# Packages an already-published release as MSIX for the Microsoft Store, from
+# that release's x64 and arm64 MSIs. It builds nothing and publishes nothing:
+# the packages are a workflow artifact to upload in Partner Center. See
+# src-tauri/msix/README.md.
+#
+# The package identity comes from repository variables, which must match
+# Partner Center > Product management > Product identity:
+#   MSIX_IDENTITY_NAME, MSIX_PUBLISHER, MSIX_PUBLISHER_DISPLAY_NAME
+# Unset, placeholders are used, which install locally but the Store rejects.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to package (e.g. shorthand-v0.12.0). Empty = latest release."
+        required: false
+        type: string
+        default: ""
+      version:
+        description: "Four-part package version override (last part 0). Empty = derived from the tag."
+        required: false
+        type: string
+        default: ""
+  pull_request:
+    paths:
+      - ".github/workflows/msix.yml"
+      - "src-tauri/msix/**"
+
+permissions:
+  contents: read
+
+jobs:
+  msix:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Package
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          VERSION: ${{ inputs.version }}
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+        run: ./src-tauri/msix/package.ps1 -Tag "$env:TAG" -Version "$env:VERSION" -OutDir dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: shorthand-msix
+          path: dist/
+          if-no-files-found: error

@@ -1787,7 +1787,8 @@ fn self_update_possible() -> bool {
 
 #[cfg(not(target_os = "linux"))]
 fn self_update_possible() -> bool {
-    true
+    // An MSIX (Microsoft Store) install is updated by the Store, never by us.
+    !crate::shorthand::msix::has_package_identity()
 }
 
 /// Update checks are forced off (without touching the persisted setting) when
