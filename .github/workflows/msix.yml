@@ -7,7 +7,9 @@ name: "MSIX (Microsoft Store)"
 #
 # The package identity comes from repository variables, which must match
 # Partner Center > Product management > Product identity:
-#   MSIX_IDENTITY_NAME, MSIX_PUBLISHER, MSIX_PUBLISHER_DISPLAY_NAME
+#   MSIX_IDENTITY_NAME, MSIX_PUBLISHER, MSIX_PUBLISHER_DISPLAY_NAME, and
+#   MSIX_DISPLAY_NAME, a name reserved for the product (Product identity >
+#   Package/Properties/DisplayName).
 # Unset, placeholders are used, which install locally but the Store rejects.
 
 on:
@@ -47,6 +49,7 @@ jobs:
           MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
           MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
           MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+          MSIX_DISPLAY_NAME: ${{ vars.MSIX_DISPLAY_NAME }}
         run: ./src-tauri/msix/package.ps1 -Tag "$env:TAG" -Version "$env:VERSION" -OutDir dist
 
       - uses: actions/upload-artifact@v7

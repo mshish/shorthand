@@ -37,6 +37,7 @@ $icons = Join-Path $here "..\icons"
 
 $identityName = if ($env:MSIX_IDENTITY_NAME) { $env:MSIX_IDENTITY_NAME } else { "HorizonVector.Shorthand.Placeholder" }
 $publisher = if ($env:MSIX_PUBLISHER) { $env:MSIX_PUBLISHER } else { "CN=ShorthandPlaceholder" }
+$displayName = if ($env:MSIX_DISPLAY_NAME) { $env:MSIX_DISPLAY_NAME } else { "Shorthand" }
 $publisherDisplayName = if ($env:MSIX_PUBLISHER_DISPLAY_NAME) { $env:MSIX_PUBLISHER_DISPLAY_NAME } else { "Horizon Vector Partners LLC" }
 
 if (-not $Tag) {
@@ -92,6 +93,7 @@ foreach ($a in $Arch) {
   $manifest = $template.
     Replace("{{IDENTITY_NAME}}", (Escape-Xml $identityName)).
     Replace("{{PUBLISHER}}", (Escape-Xml $publisher)).
+    Replace("{{DISPLAY_NAME}}", (Escape-Xml $displayName)).
     Replace("{{PUBLISHER_DISPLAY_NAME}}", (Escape-Xml $publisherDisplayName)).
     Replace("{{VERSION}}", $Version).
     Replace("{{ARCH}}", $a)
