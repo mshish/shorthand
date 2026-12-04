@@ -16,11 +16,11 @@ architecture and a `.msixbundle` with both.
 Set these repository variables to the values on Partner Center > Product
 management > Product identity before building a package for the Store:
 
-| Variable | Partner Center field | Example |
-| --- | --- | --- |
-| `MSIX_IDENTITY_NAME` | Package/Identity/Name | `12345HorizonVector.Shorthand` |
-| `MSIX_PUBLISHER` | Package/Identity/Publisher | `CN=00000000-0000-0000-0000-000000000000` |
-| `MSIX_PUBLISHER_DISPLAY_NAME` | Package/Properties/PublisherDisplayName | `Horizon Vector Partners LLC` |
+| Variable                      | Partner Center field                    | Example                                   |
+| ----------------------------- | --------------------------------------- | ----------------------------------------- |
+| `MSIX_IDENTITY_NAME`          | Package/Identity/Name                   | `12345HorizonVector.Shorthand`            |
+| `MSIX_PUBLISHER`              | Package/Identity/Publisher              | `CN=00000000-0000-0000-0000-000000000000` |
+| `MSIX_PUBLISHER_DISPLAY_NAME` | Package/Properties/PublisherDisplayName | `Horizon Vector Partners LLC`             |
 
 Unset, placeholders are used: the package installs locally but the Store will
 reject it.
