@@ -826,6 +826,21 @@ async changeNotesTargetSetting(target: NotesTarget) : Promise<Result<null, strin
     else return { status: "error", error: e  as any };
 }
 },
+async getNotecraftStatus() : Promise<NoteCraftStatus> {
+    return await TAURI_INVOKE("get_notecraft_status");
+},
+/**
+ * Saved whole: the rows edit one field at a time, and blank means "the
+ * default", so a cleared field is saved as none.
+ */
+async changeNotecraftSettings(notecraft: NoteCraftSettings) : Promise<Result<NoteCraftStatus, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_notecraft_settings", { notecraft }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 /**
  * Advanced: the client ID of the user's own OAuth client. Blank clears it,
  * which goes back to the built-in client.
@@ -1645,6 +1660,11 @@ assisted_notes?: AssistedNotesSettings;
  */
 notes_target?: NotesTarget; 
 /**
+ * Fork: where NoteCraft notes go and which NoteCraft runs. See
+ * `shorthand::notecraft`.
+ */
+notecraft?: NoteCraftSettings; 
+/**
  * Fork: the client ID of a Google OAuth client the user brought, used
  * in place of the built-in one when its secret is in the keyring too.
  */
@@ -2042,7 +2062,40 @@ export type NotesModelList = { kind: "listed"; signed_in: boolean; models: Notes
  * Where finished meeting notes go. Obsidian is the default and behaves as
  * before: an external follower (the Obsidian plugin) fills the note.
  */
-export type NotesTarget = "obsidian" | "google_docs"
+export type NotesTarget = "obsidian" | "google_docs" | 
+/**
+ * A page in a NoteCraft notebook, written through NoteCraft's own MCP
+ * server. See `shorthand::notecraft`.
+ */
+"notecraft"
+/**
+ * Where NoteCraft notes go and which NoteCraft runs. Every field is
+ * optional: left blank, NoteCraft's own notebooks folder, the
+ * Shorthand / Meetings section and the installed `notecraft-cli` are used.
+ */
+export type NoteCraftSettings = { 
+/**
+ * The notebooks folder NoteCraft's server opens.
+ */
+notebooks_folder?: string | null; 
+/**
+ * The section new meeting pages go in, as a NoteCraft path such as
+ * `Work/Meetings`.
+ */
+section?: string | null; 
+/**
+ * Advanced: where `notecraft-cli` is, when it isn't found by itself.
+ */
+cli_path?: string | null }
+export type NoteCraftStatus = { 
+/**
+ * The `notecraft-cli` meetings will run, when one was found.
+ */
+cli_path: string | null; 
+/**
+ * The notes engine (shorthand-core) was found next to the app.
+ */
+engine_found: boolean; last_run: LastRun | null }
 export type Notice = { code: NoticeCode; level: NoticeLevel; source: NoticeSource; 
 /**
  * What only Rust knows, such as a model name or a raw error.

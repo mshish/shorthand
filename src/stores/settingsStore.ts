@@ -19,6 +19,7 @@ import type {
   GoogleDocsLayout,
   GoogleDocsRollover,
   NotesAgent,
+  NoteCraftSettings,
   NotesTarget,
 } from "@/bindings";
 import { commands } from "@/bindings";
@@ -151,6 +152,16 @@ const settingUpdaters: {
     commands.changeTelemetryEnabledSetting(value as boolean),
   notes_target: (value) =>
     commands.changeNotesTargetSetting(value as NotesTarget),
+  notecraft: async (value) => {
+    const result = await commands.changeNotecraftSettings(
+      value as NoteCraftSettings,
+    );
+    if (result.status === "error") {
+      notify({ title: result.error });
+      // Rolls the field back to what was saved.
+      throw new Error(result.error);
+    }
+  },
   // The layout is saved before the folder is made, so a folder error is
   // shown and the choice stays: the row then offers to set the folder up.
   google_docs_layout: async (value) => {

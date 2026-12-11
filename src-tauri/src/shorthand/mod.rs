@@ -10,6 +10,7 @@ pub mod google;
 pub mod live_type;
 pub mod mode;
 pub mod msix;
+pub mod notecraft;
 pub mod obsidian;
 pub mod overlay_error;
 pub mod overlay_fit;

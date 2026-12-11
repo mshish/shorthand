@@ -946,6 +946,8 @@ pub fn run(cli_args: CliArgs) {
             shorthand::google::change_google_docs_rollover_setting,
             shorthand::google::change_google_docs_pageless_setting,
             shorthand::google::change_notes_target_setting,
+            shorthand::notecraft::get_notecraft_status,
+            shorthand::notecraft::change_notecraft_settings,
             shorthand::google::change_google_oauth_client_id_setting,
             shorthand::google::set_google_oauth_client_secret,
             shorthand::google::clear_google_oauth_client_secret,

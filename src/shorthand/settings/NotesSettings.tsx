@@ -7,6 +7,7 @@ import { ShortcutInput } from "@/components/settings/ShortcutInput";
 import { GoogleDocsRow } from "@/shorthand/notes/GoogleDocsRow";
 import { GoogleDocsPagelessToggle } from "@/shorthand/notes/GoogleDocsPagelessToggle";
 import { GoogleOAuthClientRow } from "@/shorthand/notes/GoogleOAuthClientRow";
+import { NoteCraftRows } from "@/shorthand/notes/NoteCraftRows";
 import { NotesAgentRows } from "@/shorthand/notes/NotesAgentRow";
 import { NotesPromptsRows } from "@/shorthand/notes/NotesPromptsRows";
 import { NotesTargetRow } from "@/shorthand/notes/NotesTargetRow";
@@ -29,7 +30,10 @@ type NotesTab = "setup" | "prompts";
  * writes the notes, plus, under Advanced, your own OAuth client. The
  * note-taking prompts the note taker follows have a tab of their own, using
  * the same tab bar as Modes, because together they made the page too long.
- * The bar only shows for Google Docs, the one target with prompts. See
+ * NoteCraft is set up here too, with nothing to connect: Shorthand starts
+ * NoteCraft's own MCP server for each meeting, so the setup is where pages
+ * go and who writes them. The bar shows for Google Docs and NoteCraft, the
+ * targets with prompts. See
  * docs/superpowers/specs/2026-09-01-notes-obsidian-plugin-install-design.md
  * and docs/superpowers/specs/2026-08-25-shorthand-umbrella-design.md.
  */
@@ -45,7 +49,7 @@ export const NotesSettings: React.FC = () => {
     </Sheet>
   );
 
-  if (target !== "google_docs") {
+  if (target !== "google_docs" && target !== "notecraft") {
     return (
       <div className="max-w-3xl w-full mx-auto space-y-8">
         {targetSheet}
@@ -78,20 +82,30 @@ export const NotesSettings: React.FC = () => {
         <TabPanel id="setup">
           <div className="space-y-8">
             {targetSheet}
-            <Sheet
-              title={t("settings.notes.google.title")}
-              description={t("settings.notes.google.description")}
-            >
-              <GoogleDocsLayoutRow grouped={true} />
-              <GoogleDocsRolloverRow grouped={true} />
-              <GoogleDocsRow grouped={true} />
-              <ShortcutInput shortcutId="continue_notes_doc" grouped={true} />
-              <NotesAgentRows grouped={true} />
-              <AdvancedOnly>
-                <GoogleDocsPagelessToggle grouped={true} />
-                <GoogleOAuthClientRow grouped={true} />
-              </AdvancedOnly>
-            </Sheet>
+            {target === "notecraft" ? (
+              <Sheet
+                title={t("settings.notes.notecraft.title")}
+                description={t("settings.notes.notecraft.description")}
+              >
+                <NoteCraftRows grouped={true} />
+                <NotesAgentRows grouped={true} />
+              </Sheet>
+            ) : (
+              <Sheet
+                title={t("settings.notes.google.title")}
+                description={t("settings.notes.google.description")}
+              >
+                <GoogleDocsLayoutRow grouped={true} />
+                <GoogleDocsRolloverRow grouped={true} />
+                <GoogleDocsRow grouped={true} />
+                <ShortcutInput shortcutId="continue_notes_doc" grouped={true} />
+                <NotesAgentRows grouped={true} />
+                <AdvancedOnly>
+                  <GoogleDocsPagelessToggle grouped={true} />
+                  <GoogleOAuthClientRow grouped={true} />
+                </AdvancedOnly>
+              </Sheet>
+            )}
           </div>
         </TabPanel>
       )}

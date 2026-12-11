@@ -60,6 +60,10 @@ pub enum NotesTarget {
     #[default]
     Obsidian,
     GoogleDocs,
+    /// A page in a NoteCraft notebook, written through NoteCraft's own MCP
+    /// server. See `shorthand::notecraft`.
+    #[serde(rename = "notecraft")]
+    NoteCraft,
 }
 
 /// How the Google Docs target lays meetings out: a new tab in one doc (the
@@ -781,6 +785,10 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<NotesTarget>("\"obsidian\"").unwrap(),
             NotesTarget::Obsidian
+        );
+        assert_eq!(
+            serde_json::to_string(&NotesTarget::NoteCraft).unwrap(),
+            "\"notecraft\""
         );
     }
 

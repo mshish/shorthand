@@ -11,8 +11,9 @@ interface NotesTargetRowProps {
 
 /**
  * Fork-only row: where meeting notes go. Obsidian leaves everything to the
- * Shorthand plugin, as before; Google Docs has the app start the notes
- * engine itself when a meeting begins (`shorthand::google::runner`).
+ * Shorthand plugin, as before; Google Docs and NoteCraft have the app start
+ * the notes engine itself when a meeting begins (`shorthand::google::runner`
+ * and `shorthand::notecraft`).
  */
 export const NotesTargetRow: React.FC<NotesTargetRowProps> = ({
   grouped = false,
@@ -34,6 +35,10 @@ export const NotesTargetRow: React.FC<NotesTargetRowProps> = ({
           {
             value: "google_docs",
             label: t("settings.notes.target.googleDocs"),
+          },
+          {
+            value: "notecraft",
+            label: t("settings.notes.target.notecraft"),
           },
         ]}
         selectedValue={selected}
