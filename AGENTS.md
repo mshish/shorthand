@@ -311,7 +311,7 @@ Handy supports command-line parameters on all platforms for integration with scr
 
 | Flag                      | Description                                                                                                                                                                                                      |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--toggle-transcription` | Toggle recording on/off; starts it if Handy isn't running |
+| `--toggle-transcription`  | Toggle recording on/off; starts it if Handy isn't running                                                                                                                                                        |
 | `--toggle-post-process`   | Toggle recording with post-processing on/off                                                                                                                                                                     |
 | `--cancel`                | Cancel the current operation on a running instance                                                                                                                                                               |
 | `--toggle-assisted-notes` | Toggle an Assisted Notes capture on/off on a running instance (refused, with a warning and the settings window raised, while the mode is disabled)                                                               |
@@ -320,8 +320,8 @@ Handy supports command-line parameters on all platforms for integration with scr
 | `--start-transcription`   | Start a Meeting capture on a running instance. Idempotent: a no-op if that capture is already running; refused (`--follow-stream` reports why) if a different capture is running                                 |
 | `--stop-transcription`    | Stop a Meeting capture on a running instance. Idempotent: a no-op if that capture is not the one currently running                                                                                               |
 | `--follow-stream [MODE]`  | Follow live transcript events: `json`, `delta`, or `text`                                                                                                                                                        |
-| `--start-hidden` | Launch without showing the main window (honored even with `--no-tray`) |
-| `--no-tray` | Launch without system tray (closing the window quits; on macOS Handy stays in the Dock) |
+| `--start-hidden`          | Launch without showing the main window (honored even with `--no-tray`)                                                                                                                                           |
+| `--no-tray`               | Launch without system tray (closing the window quits; on macOS Handy stays in the Dock)                                                                                                                          |
 | `--debug`                 | Enable debug mode with verbose (Trace) logging                                                                                                                                                                   |
 
 **Key design decisions:**
