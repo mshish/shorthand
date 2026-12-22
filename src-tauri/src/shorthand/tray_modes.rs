@@ -1,7 +1,7 @@
 //! Fork-only tray items that start and stop a capture per mode.
 //!
-//! Idle, the tray offers one Start item per mode, labelled with that mode's
-//! shortcut. While a capture runs it offers Stop (finish and save) next to
+//! Idle, the tray offers one Start item per mode, with that mode's shortcut
+//! right-aligned beside it. While a capture runs it offers Stop (finish and save) next to
 //! upstream's Cancel (discard). Every item goes through the coordinator's
 //! explicit start/stop path, the one `--start-transcription` and
 //! `--start-assisted-notes` use, so a click is decided against the
@@ -28,13 +28,21 @@ const STOP_ID: &str = "mode_stop";
 /// The order the Start items appear in.
 const MODES: [Mode; 3] = [Mode::Meeting, Mode::AssistedNotes, Mode::Dictation];
 
-/// One Start item: whether it can be clicked, and the shortcut shown after
-/// its label.
+/// One Start item: whether it can be clicked, and the shortcut shown
+/// right-aligned beside its label.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StartItem {
     pub mode: Mode,
     pub enabled: bool,
-    pub shortcut: Option<String>,
+    pub shortcut: Option<ItemShortcut>,
+}
+
+/// A Start item's shortcut, as text (`Left Option+Space`) and as a menu
+/// accelerator (`Alt+Space`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ItemShortcut {
+    pub label: String,
+    pub accelerator: String,
 }
 
 /// Everything the Start/Stop items depend on. Part of the tray's `MenuInputs`,
@@ -84,8 +92,11 @@ pub fn compute(settings: &AppSettings) -> TrayModes {
             let shortcut = (enabled && shortcuts_active)
                 .then(|| settings.bindings.get(binding_id(mode)))
                 .flatten()
-                .map(|binding| format_binding(&binding.current_binding))
-                .filter(|label| !label.is_empty());
+                .map(|binding| ItemShortcut {
+                    label: format_binding(&binding.current_binding),
+                    accelerator: accelerator(&binding.current_binding),
+                })
+                .filter(|shortcut| !shortcut.label.is_empty());
             StartItem {
                 mode,
                 enabled,
@@ -131,10 +142,43 @@ fn format_key(part: &str) -> String {
     }
 }
 
-fn label(text: &str, shortcut: Option<&str>) -> String {
+/// A stored binding as a menu accelerator string (`Ctrl+Alt+M`), the form
+/// `MenuItem` parses. Menu accelerators have no left/right modifiers, so
+/// `option_left` reads as plain `Alt`. Tauri drops one it can't parse, and the
+/// item then shows no shortcut.
+fn accelerator(binding: &str) -> String {
+    binding
+        .split('+')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let part = part
+                .strip_suffix("_left")
+                .or_else(|| part.strip_suffix("_right"))
+                .unwrap_or(part);
+            match part.to_ascii_lowercase().as_str() {
+                "ctrl" | "control" => "Ctrl".to_string(),
+                "alt" | "option" => "Alt".to_string(),
+                "shift" => "Shift".to_string(),
+                "cmd" | "command" | "meta" | "super" => "Cmd".to_string(),
+                _ => format_key(part),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("+")
+}
+
+/// How a Start item shows its shortcut: right-aligned, never in the label
+/// text. Windows right-aligns whatever follows a tab, so the label carries the
+/// shortcut as written and no accelerator is registered. macOS and Linux only
+/// right-align a native accelerator, so the shortcut goes there.
+fn label_and_accelerator(text: &str, shortcut: Option<&ItemShortcut>) -> (String, Option<String>) {
     match shortcut {
-        Some(shortcut) => format!("{text} ({shortcut})"),
-        None => text.to_string(),
+        Some(shortcut) if cfg!(target_os = "windows") => {
+            (format!("{text}\t{}", shortcut.label), None)
+        }
+        Some(shortcut) => (text.to_string(), Some(shortcut.accelerator.clone())),
+        None => (text.to_string(), None),
     }
 }
 
@@ -153,12 +197,13 @@ pub fn start_items(
                 Mode::AssistedNotes => &strings.start_assisted_notes,
                 Mode::Dictation => &strings.start_dictation,
             };
+            let (label, accelerator) = label_and_accelerator(text, item.shortcut.as_ref());
             MenuItem::with_id(
                 app,
                 format!("{START_PREFIX}{}", wire_id(item.mode)),
-                label(text, item.shortcut.as_deref()),
+                label,
                 item.enabled,
-                None::<&str>,
+                accelerator,
             )
         })
         .collect()
@@ -220,12 +265,33 @@ mod tests {
     }
 
     #[test]
-    fn labels_omit_the_suffix_without_a_shortcut() {
+    fn bindings_become_menu_accelerators() {
+        assert_eq!(accelerator("ctrl+alt+m"), "Ctrl+Alt+M");
+        assert_eq!(accelerator("option_left+space"), "Alt+Space");
+        assert_eq!(accelerator("ctrl+option+n"), "Ctrl+Alt+N");
+        assert_eq!(accelerator("command+f13"), "Cmd+F13");
+        assert_eq!(accelerator("ctrl+shift+space"), "Ctrl+Shift+Space");
+    }
+
+    #[test]
+    fn shortcuts_are_never_in_parentheses() {
+        let shortcut = ItemShortcut {
+            label: "Ctrl+Alt+M".to_string(),
+            accelerator: "Ctrl+Alt+M".to_string(),
+        };
+        let (label, accel) = label_and_accelerator("Start meeting", Some(&shortcut));
+        assert!(!label.contains('('));
+        if cfg!(target_os = "windows") {
+            assert_eq!(label, "Start meeting\tCtrl+Alt+M");
+            assert_eq!(accel, None);
+        } else {
+            assert_eq!(label, "Start meeting");
+            assert_eq!(accel.as_deref(), Some("Ctrl+Alt+M"));
+        }
         assert_eq!(
-            label("Start meeting", Some("Ctrl+Alt+M")),
-            "Start meeting (Ctrl+Alt+M)"
+            label_and_accelerator("Start meeting", None),
+            ("Start meeting".to_string(), None)
         );
-        assert_eq!(label("Start meeting", None), "Start meeting");
     }
 
     #[test]
@@ -255,7 +321,9 @@ mod tests {
             .current_binding = "ctrl+alt+m".to_string();
         let after = compute(&settings);
         assert_ne!(before, after);
-        assert_eq!(after.items[0].shortcut.as_deref(), Some("Ctrl+Alt+M"));
+        let shortcut = after.items[0].shortcut.as_ref().unwrap();
+        assert_eq!(shortcut.label, "Ctrl+Alt+M");
+        assert_eq!(shortcut.accelerator, "Ctrl+Alt+M");
     }
 
     #[test]
