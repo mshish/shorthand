@@ -198,11 +198,14 @@ pub fn plan(
 /// The "continue notes in the last meeting doc" shortcut's binding id.
 pub const CONTINUE_BINDING_ID: &str = "continue_notes_doc";
 
-/// Registered only while Google Docs is the notes target: it does nothing
-/// for Obsidian, and a global shortcut that does nothing still takes the
-/// combo from every other app.
+/// Registered only while Google Docs or NoteCraft is the notes target: it
+/// does nothing for Obsidian, and a global shortcut that does nothing still
+/// takes the combo from every other app.
 pub fn continue_binding_active(settings: &crate::settings::AppSettings) -> bool {
-    settings.notes_target == super::NotesTarget::GoogleDocs
+    matches!(
+        settings.notes_target,
+        super::NotesTarget::GoogleDocs | super::NotesTarget::NoteCraft
+    )
 }
 
 /// Registers or unregisters the shortcut after the notes target changed.
@@ -244,9 +247,12 @@ pub fn on_continue_shortcut(app: &tauri::AppHandle, is_pressed: bool) {
         show_already_taking_notes(app);
         return;
     }
-    let has_last = crate::portable::app_data_dir(app)
-        .ok()
-        .is_some_and(|dir| read(&state_path(&dir)).last.is_some());
+    let has_last = match crate::settings::get_settings(app).notes_target {
+        super::NotesTarget::NoteCraft => crate::shorthand::notecraft::has_last_meeting(app),
+        _ => crate::portable::app_data_dir(app)
+            .ok()
+            .is_some_and(|dir| read(&state_path(&dir)).last.is_some()),
+    };
     if has_last {
         // Recorded before the start, so the meeting finds it as its notes
         // run begins.

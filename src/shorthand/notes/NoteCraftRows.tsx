@@ -10,6 +10,7 @@ import {
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { SettingContainer } from "@/components/ui/SettingContainer";
+import { ToggleSwitch } from "@/components/ui/ToggleSwitch";
 import { useSettings } from "@/hooks/useSettings";
 import { AdvancedOnly } from "@/shorthand/ui/AdvancedOnly";
 import { describeNoteCraft } from "./noteCraftState";
@@ -23,8 +24,9 @@ interface NoteCraftRowsProps {
 
 /**
  * Fork-only rows for the NoteCraft target: whether NoteCraft was found and
- * how the last meeting went, which notebooks folder pages go in, and, under
- * Advanced, the section and where `notecraft-cli` is. The app starts
+ * how the last meeting went, which notebooks folder pages go in, whether
+ * each week gets its own section, and, under Advanced, the section (or,
+ * weekly, the notebook or section group) and where `notecraft-cli` is. The app starts
  * NoteCraft's MCP server itself for each meeting (`shorthand::notecraft`),
  * so there is nothing to connect.
  */
@@ -72,6 +74,7 @@ export const NoteCraftRows: React.FC<NoteCraftRowsProps> = ({
   };
 
   const view = describeNoteCraft(status);
+  const weekly = saved.weekly_sections ?? false;
 
   return (
     <>
@@ -112,10 +115,27 @@ export const NoteCraftRows: React.FC<NoteCraftRowsProps> = ({
           </Button>
         </div>
       </SettingContainer>
+      <ToggleSwitch
+        checked={weekly}
+        onChange={(value) => save({ weekly_sections: value })}
+        isUpdating={busy}
+        label={t("settings.notes.notecraft.weekly.label")}
+        description={t("settings.notes.notecraft.weekly.description")}
+        descriptionMode="inline"
+        grouped={grouped}
+      />
       <AdvancedOnly>
         <SettingContainer
-          title={t("settings.notes.notecraft.section.title")}
-          description={t("settings.notes.notecraft.section.description")}
+          title={t(
+            weekly
+              ? "settings.notes.notecraft.section.weeklyTitle"
+              : "settings.notes.notecraft.section.title",
+          )}
+          description={t(
+            weekly
+              ? "settings.notes.notecraft.section.weeklyDescription"
+              : "settings.notes.notecraft.section.description",
+          )}
           descriptionMode="inline"
           grouped={grouped}
           layout="stacked"
@@ -127,7 +147,11 @@ export const NoteCraftRows: React.FC<NoteCraftRowsProps> = ({
             onBlur={() => {
               if (section.trim() !== (saved.section ?? "")) save({ section });
             }}
-            placeholder={t("settings.notes.notecraft.section.placeholder")}
+            placeholder={t(
+              weekly
+                ? "settings.notes.notecraft.section.weeklyPlaceholder"
+                : "settings.notes.notecraft.section.placeholder",
+            )}
             variant="compact"
             disabled={busy}
             className="w-full"

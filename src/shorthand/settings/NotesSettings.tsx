@@ -88,6 +88,7 @@ export const NotesSettings: React.FC = () => {
                 description={t("settings.notes.notecraft.description")}
               >
                 <NoteCraftRows grouped={true} />
+                <ShortcutInput shortcutId="continue_notes_doc" grouped={true} />
                 <NotesAgentRows grouped={true} />
               </Sheet>
             ) : (

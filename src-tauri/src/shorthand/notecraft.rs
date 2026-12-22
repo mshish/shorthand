@@ -9,7 +9,14 @@
 //! does not need to be open; when it is, it shows the page filling in.
 //!
 //! Pages go in the "Meetings" section of a "Shorthand" notebook unless the
-//! user names a section. The notebooks folder is NoteCraft's own setting
+//! user names a section. With weekly sections on, each week gets its own
+//! section ("Dec 21 – Dec 27") in the Shorthand notebook, or in the notebook
+//! or section group the user names, the way the Google Docs weekly doc gets
+//! a tab per week, and pages are named "Mon 12-21 - <title>".
+//!
+//! The continue shortcut (`rollover::CONTINUE_BINDING_ID`) works here too:
+//! it starts a meeting that runs core again on the last meeting's note, and
+//! core keeps writing the page it made for that note. The notebooks folder is NoteCraft's own setting
 //! unless the user picks another. Core needs a markdown note to anchor a
 //! capture, so each meeting also gets one in `<app data>/notecraft-notes/`,
 //! as the Google Docs target does.
@@ -41,10 +48,14 @@ pub struct NoteCraftSettings {
     /// The notebooks folder NoteCraft's server opens.
     #[serde(default)]
     pub notebooks_folder: Option<String>,
-    /// The section new meeting pages go in, as a NoteCraft path such as
-    /// `Work/Meetings`.
+    /// The section new meeting pages go in, by its titles such as
+    /// `Work/Meetings` or by its NoteCraft path.
     #[serde(default)]
     pub section: Option<String>,
+    /// A section per week, holding that week's meeting pages. With it on,
+    /// `section` names the notebook or section group the weeks go in.
+    #[serde(default)]
+    pub weekly_sections: bool,
     /// Advanced: where `notecraft-cli` is, when it isn't found by itself.
     #[serde(default)]
     pub cli_path: Option<String>,
@@ -101,6 +112,7 @@ pub fn change_notecraft_settings(
     settings.notecraft = NoteCraftSettings {
         notebooks_folder: blank_to_none(notecraft.notebooks_folder),
         section: blank_to_none(notecraft.section),
+        weekly_sections: notecraft.weekly_sections,
         cli_path: blank_to_none(notecraft.cli_path),
     };
     let saved = settings.notecraft.clone();
@@ -189,6 +201,8 @@ struct CaptureOptions<'a> {
     cli: &'a Path,
     notecraft: &'a NoteCraftSettings,
     agent_args: &'a [String],
+    /// This week's section title, with weekly sections on.
+    week: Option<&'a str>,
     save_transcript: bool,
     mode: Mode,
     guidance_file: Option<&'a Path>,
@@ -213,6 +227,9 @@ fn capture_args(options: &CaptureOptions) -> Vec<String> {
     if let Some(section) = &options.notecraft.section {
         args.push(format!("--notecraft-section={section}"));
     }
+    if let Some(week) = options.week {
+        args.push(format!("--notecraft-week={week}"));
+    }
     // Meeting mode's "Save transcripts" setting: the transcript also goes in
     // NoteCraft, as a "Transcript" page under the meeting's page.
     if options.save_transcript {
@@ -232,6 +249,61 @@ fn capture_args(options: &CaptureOptions) -> Vec<String> {
     args
 }
 
+const LAST_MEETING_FILE: &str = "notecraft-last-meeting.json";
+
+/// The last meeting's note, so the continue shortcut can pick its page up
+/// again. Kept in the app's data folder, beside the Google Docs one.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+struct LastMeeting {
+    /// The note's title, which is also its file name without `.md`.
+    title: String,
+}
+
+fn last_meeting_path(app: &AppHandle) -> Option<PathBuf> {
+    crate::portable::app_data_dir(app)
+        .ok()
+        .map(|dir| dir.join(LAST_MEETING_FILE))
+}
+
+/// A missing or unreadable file is no last meeting: continuing then starts
+/// a new page.
+fn read_last_meeting(path: &Path) -> Option<LastMeeting> {
+    std::fs::read(path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+}
+
+fn write_last_meeting(path: &Path, meeting: &LastMeeting) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(
+        path,
+        serde_json::to_vec_pretty(meeting).map_err(std::io::Error::other)?,
+    )
+}
+
+/// Whether the continue shortcut has a NoteCraft meeting to go back to.
+pub fn has_last_meeting(app: &AppHandle) -> bool {
+    last_meeting_path(app)
+        .and_then(|path| read_last_meeting(&path))
+        .is_some()
+}
+
+/// The note this meeting writes: the last meeting's when the continue
+/// shortcut started it and that note is still there, else a new one.
+fn meeting_title(
+    folder: &Path,
+    started: chrono::DateTime<chrono::Local>,
+    mode: Mode,
+    continuing: Option<&LastMeeting>,
+) -> String {
+    match continuing {
+        Some(last) if folder.join(format!("{}.md", last.title)).is_file() => last.title.clone(),
+        _ => google_runner::unique_title(folder, started, mode),
+    }
+}
+
 fn run_meeting(app: &AppHandle, mode: Mode) {
     let started = chrono::Local::now();
     log::info!("NoteCraft notes: starting for a {mode:?} recording");
@@ -246,6 +318,13 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
     );
 
     let settings = crate::settings::get_settings(app);
+    // Set when the continue shortcut started this meeting.
+    let continuing =
+        crate::shorthand::google::rollover::take_continue_request(std::time::Instant::now());
+    let last_path = last_meeting_path(app);
+    let last = continuing
+        .then(|| last_path.as_deref().and_then(read_last_meeting))
+        .flatten();
     let agent_args = match settings.google_notes_agent.capture_args() {
         Ok(args) => args,
         Err(message) => return fail(fallback_title, message),
@@ -286,7 +365,9 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
             format!("Couldn't create {}: {e}", folder.display()),
         );
     }
-    let title = google_runner::unique_title(&folder, started, mode);
+    // Continuing runs core on the last meeting's note again, so core finds
+    // the page it made for that note and writes on in it.
+    let title = meeting_title(&folder, started, mode, last.as_ref());
     let note = format!("{title}.md");
     set_last_run(
         app,
@@ -294,17 +375,32 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
             title: title.clone(),
         },
     );
+    if let Some(path) = &last_path {
+        if let Err(e) = write_last_meeting(
+            path,
+            &LastMeeting {
+                title: title.clone(),
+            },
+        ) {
+            log::warn!("NoteCraft notes: couldn't save which meeting this was: {e}");
+        }
+    }
 
-    let init = engine
-        .command()
-        .args(["init-note", "--vault"])
-        .arg(&folder)
-        .args(["--note", note.as_str(), "--title", title.as_str()])
-        .stdin(Stdio::null())
-        .output();
+    // A continued meeting's note is already there, and init-note refuses to
+    // overwrite a note.
+    let init = (!folder.join(&note).exists()).then(|| {
+        engine
+            .command()
+            .args(["init-note", "--vault"])
+            .arg(&folder)
+            .args(["--note", note.as_str(), "--title", title.as_str()])
+            .stdin(Stdio::null())
+            .output()
+    });
     match init {
-        Ok(output) if output.status.success() => {}
-        Ok(output) => {
+        None => {}
+        Some(Ok(output)) if output.status.success() => {}
+        Some(Ok(output)) => {
             let stderr: Vec<String> = String::from_utf8_lossy(&output.stderr)
                 .lines()
                 .map(String::from)
@@ -314,13 +410,19 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
                 google_runner::failure_message(&stderr, output.status.code()),
             );
         }
-        Err(e) => return fail(title, format!("Couldn't start the notes engine: {e}")),
+        Some(Err(e)) => return fail(title, format!("Couldn't start the notes engine: {e}")),
     }
 
     let guidance_file = match google_runner::write_guidance_file(app, &folder, &title, mode) {
         Ok(path) => path,
         Err(message) => return fail(title, message),
     };
+    // The week only places a page core has to make: a continued meeting
+    // keeps its page, in whichever week that is.
+    let week = settings
+        .notecraft
+        .weekly_sections
+        .then(|| crate::shorthand::google::rollover::week_tab_title(started.date_naive()));
     let child = engine
         .command()
         .args(capture_args(&CaptureOptions {
@@ -330,6 +432,7 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
             cli: &cli,
             notecraft: &settings.notecraft,
             agent_args: &agent_args,
+            week: week.as_deref(),
             save_transcript: settings.save_transcripts,
             mode,
             guidance_file: guidance_file.as_deref(),
@@ -389,6 +492,7 @@ mod tests {
             cli: Path::new("/usr/bin/notecraft-cli"),
             notecraft,
             agent_args: &["--backend".into(), "claude".into()],
+            week: None,
             save_transcript,
             mode,
             guidance_file: None,
@@ -423,6 +527,7 @@ mod tests {
         let notecraft = NoteCraftSettings {
             notebooks_folder: Some("/Users/me/Notebooks".into()),
             section: Some("Work/Meetings".into()),
+            weekly_sections: false,
             cli_path: None,
         };
         let args = args(&notecraft, true, Mode::AssistedNotes);
@@ -430,6 +535,66 @@ mod tests {
         assert!(args.contains(&"--notecraft-section=Work/Meetings".to_string()));
         assert!(args.contains(&"--notecraft-transcript".to_string()));
         assert!(args.contains(&"--assisted-notes".to_string()));
+    }
+
+    #[test]
+    fn weekly_sections_pass_the_week_on() {
+        let notecraft = NoteCraftSettings {
+            section: Some("Work".into()),
+            weekly_sections: true,
+            ..NoteCraftSettings::default()
+        };
+        let args = capture_args(&CaptureOptions {
+            folder: Path::new("/data/notecraft-notes"),
+            note: "Meeting 2026-12-22 0900.md",
+            app_exe: Path::new("/usr/bin/shorthand"),
+            cli: Path::new("/usr/bin/notecraft-cli"),
+            notecraft: &notecraft,
+            agent_args: &[],
+            week: Some("Dec 21 – Dec 27"),
+            save_transcript: false,
+            mode: Mode::Meeting,
+            guidance_file: None,
+        });
+        assert!(args.contains(&"--notecraft-section=Work".to_string()));
+        assert!(args.contains(&"--notecraft-week=Dec 21 – Dec 27".to_string()));
+        assert_eq!(
+            args.iter()
+                .filter(|a| a.starts_with("--notecraft-week"))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn continuing_reuses_the_last_note_while_it_is_there() {
+        let dir = std::env::temp_dir().join(format!("notecraft-continue-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let started = chrono::Local::now();
+        let last = LastMeeting {
+            title: "Meeting 2026-12-21 0900".into(),
+        };
+        // The note is gone: a new meeting.
+        assert_ne!(
+            meeting_title(&dir, started, Mode::Meeting, Some(&last)),
+            last.title
+        );
+        std::fs::write(dir.join("Meeting 2026-12-21 0900.md"), "").unwrap();
+        assert_eq!(
+            meeting_title(&dir, started, Mode::Meeting, Some(&last)),
+            last.title
+        );
+        // Not continuing: always a new note.
+        assert_ne!(
+            meeting_title(&dir, started, Mode::Meeting, None),
+            last.title
+        );
+
+        let path = dir.join(LAST_MEETING_FILE);
+        assert_eq!(read_last_meeting(&path), None);
+        write_last_meeting(&path, &last).unwrap();
+        assert_eq!(read_last_meeting(&path), Some(last));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

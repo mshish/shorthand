@@ -2079,10 +2079,15 @@ export type NoteCraftSettings = {
  */
 notebooks_folder?: string | null; 
 /**
- * The section new meeting pages go in, as a NoteCraft path such as
- * `Work/Meetings`.
+ * The section new meeting pages go in, by its titles such as
+ * `Work/Meetings` or by its NoteCraft path.
  */
 section?: string | null; 
+/**
+ * A section per week, holding that week's meeting pages. With it on,
+ * `section` names the notebook or section group the weeks go in.
+ */
+weekly_sections?: boolean; 
 /**
  * Advanced: where `notecraft-cli` is, when it isn't found by itself.
  */
