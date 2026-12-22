@@ -9,6 +9,10 @@ This guide covers how to set up the development environment and build Handy from
 - [Rust](https://rustup.rs/) (latest stable)
 - [Bun](https://bun.sh/) package manager
 - [Tauri Prerequisites](https://tauri.app/start/prerequisites/)
+- [CMake](https://cmake.org/download/) (must be on `PATH`):
+  - macOS: `brew install cmake`
+  - Windows: `winget install Kitware.CMake`
+  - Linux: included in the package lists below
 
 ### Platform-Specific Requirements
 
@@ -27,12 +31,6 @@ This guide covers how to set up the development environment and build Handy from
 
 - Microsoft C++ Build Tools: Visual Studio 2019/2022 with C++ development
   tools, or Visual Studio Build Tools 2019/2022
-- [CMake](https://cmake.org/download/) (must be on `PATH`):
-
-  ```powershell
-  winget install Kitware.CMake
-  ```
-
 - [Vulkan SDK](https://vulkan.lunarg.com/sdk/home) from LunarG — required to
   build the Vulkan GPU backend (`vulkan-shaders-gen` needs the SDK's headers
   and `glslc`):
@@ -64,7 +62,7 @@ This guide covers how to set up the development environment and build Handy from
   ```bash
   # Ubuntu/Debian
   sudo apt update
-  sudo apt install build-essential clang libclang-dev libevdev-dev libasound2-dev libpipewire-0.3-dev pkg-config libssl-dev libvulkan-dev vulkan-tools glslc spirv-headers glslang-tools libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libgtk-layer-shell0 libgtk-layer-shell-dev patchelf cmake libopenblas-dev
+  sudo apt install build-essential clang libclang-dev libevdev-dev libasound2-dev libpipewire-0.3-dev pkg-config libssl-dev libvulkan-dev vulkan-tools glslc spirv-headers glslang-tools libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libgtk-layer-shell0 libgtk-layer-shell-dev patchelf cmake
 
   # Fedora/RHEL
   sudo dnf groupinstall "Development Tools"
@@ -73,12 +71,12 @@ This guide covers how to set up the development environment and build Handy from
     spirv-headers-devel spirv-tools-devel glslang \
     gtk3-devel webkit2gtk4.1-devel libappindicator-gtk3-devel librsvg2-devel \
     gtk-layer-shell gtk-layer-shell-devel \
-    cmake openblas-devel
+    cmake
 
   # Arch Linux
   sudo pacman -S base-devel clang libevdev shaderc spirv-headers glslang alsa-lib libpipewire pkgconf openssl vulkan-devel \
     gtk3 webkit2gtk-4.1 libappindicator-gtk3 librsvg gtk-layer-shell \
-    cmake blas-openblas
+    cmake
   ```
 
 ## Setup Instructions
