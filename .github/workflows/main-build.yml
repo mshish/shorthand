@@ -111,5 +111,5 @@ jobs:
       # doc. Core is public and built with Bun, so this needs no secret and
       # works for a fork's pull request. Keep it on the same core as
       # release.yml's notes-engine-ref.
-      notes-engine-ref: "0.26.3"
+      notes-engine-ref: "0.27.0"
     secrets: inherit
