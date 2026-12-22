@@ -494,7 +494,8 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
         .map(rollover::read)
         .unwrap_or_default();
     // Set when the continue shortcut started this meeting.
-    let continuing = rollover::take_continue_request(std::time::Instant::now());
+    let continuing =
+        crate::shorthand::continue_notes::take_continue_request(std::time::Instant::now());
     let plan = rollover::plan(
         settings.google_docs_layout,
         settings.google_docs_rollover,
@@ -558,10 +559,15 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
     }
     // Continuing runs core on the last meeting's note again, so core finds
     // the tab it made for that note and writes on in it.
-    let title = match &plan {
-        Plan::Continue { meeting, .. } => meeting.title.clone(),
-        _ => unique_title(&folder, started, mode),
-    };
+    let title = crate::shorthand::continue_notes::note_title(
+        &folder,
+        started,
+        mode,
+        match &plan {
+            Plan::Continue { meeting, .. } => Some(meeting.title.as_str()),
+            _ => None,
+        },
+    );
     let note = format!("{title}.md");
     set_last_run(
         app,
@@ -648,29 +654,10 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
         (chrono::Local::now() - started).num_milliseconds()
     );
 
-    // A continued meeting's note is already there, and init-note refuses to
-    // overwrite a note. Only a missing one (the app data folder was cleared)
-    // is made again.
-    let init = (!folder.join(&note).exists()).then(|| {
-        engine
-            .command()
-            .args(["init-note", "--vault"])
-            .arg(&folder)
-            .args(["--note", note.as_str(), "--title", title.as_str()])
-            .stdin(Stdio::null())
-            .output()
-    });
-    match init {
-        None => {}
-        Some(Ok(output)) if output.status.success() => {}
-        Some(Ok(output)) => {
-            let stderr: Vec<String> = String::from_utf8_lossy(&output.stderr)
-                .lines()
-                .map(String::from)
-                .collect();
-            return fail(title, failure_message(&stderr, output.status.code()));
-        }
-        Some(Err(e)) => return fail(title, format!("Couldn't start the notes engine: {e}")),
+    if let Err(message) =
+        crate::shorthand::continue_notes::init_note(&engine, &folder, &note, &title)
+    {
+        return fail(title, message);
     }
 
     let guidance_file = match write_guidance_file(app, &folder, &title, mode) {

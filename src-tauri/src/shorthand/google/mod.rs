@@ -633,7 +633,9 @@ pub fn change_notes_target_setting(app: AppHandle, target: NotesTarget) -> Resul
     // The continue shortcut follows the target. A combo another app owns
     // must not block choosing where notes go, so a failure is only logged;
     // the shortcut row then shows the binding unregistered.
-    if let Err(e) = rollover::sync_continue_binding(&app, &before, &settings) {
+    if let Err(e) =
+        crate::shorthand::continue_notes::sync_continue_binding(&app, &before, &settings)
+    {
         log::warn!("Continue notes: could not update the shortcut: {e}");
     }
     crate::settings::write_settings(&app, settings);

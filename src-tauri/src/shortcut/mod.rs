@@ -337,8 +337,8 @@ pub fn resume_all_shortcuts(app: &AppHandle) {
         {
             continue;
         }
-        if id == crate::shorthand::google::rollover::CONTINUE_BINDING_ID
-            && !crate::shorthand::google::rollover::continue_binding_active(&settings)
+        if id == crate::shorthand::continue_notes::CONTINUE_BINDING_ID
+            && !crate::shorthand::continue_notes::continue_binding_active(&settings)
         {
             continue;
         }
@@ -563,8 +563,8 @@ fn register_all_shortcuts_for_implementation(
         {
             continue;
         }
-        if id == crate::shorthand::google::rollover::CONTINUE_BINDING_ID
-            && !crate::shorthand::google::rollover::continue_binding_active(&current_settings)
+        if id == crate::shorthand::continue_notes::CONTINUE_BINDING_ID
+            && !crate::shorthand::continue_notes::continue_binding_active(&current_settings)
         {
             continue;
         }

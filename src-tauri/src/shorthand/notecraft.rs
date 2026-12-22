@@ -14,7 +14,7 @@
 //! or section group the user names, the way the Google Docs weekly doc gets
 //! a tab per week, and pages are named "Mon 12-21 - <title>".
 //!
-//! The continue shortcut (`rollover::CONTINUE_BINDING_ID`) works here too:
+//! The continue shortcut (`continue_notes`, shared with Google Docs) works here too:
 //! it starts a meeting that runs core again on the last meeting's note, and
 //! core keeps writing the page it made for that note. The notebooks folder is NoteCraft's own setting
 //! unless the user picks another. Core needs a markdown note to anchor a
@@ -29,6 +29,7 @@ use std::process::Stdio;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter};
 
+use crate::shorthand::continue_notes;
 use crate::shorthand::google::runner::{self as google_runner, LastRun};
 use crate::shorthand::google::NotesTarget;
 use crate::shorthand::mode::Mode;
@@ -265,43 +266,11 @@ fn last_meeting_path(app: &AppHandle) -> Option<PathBuf> {
         .map(|dir| dir.join(LAST_MEETING_FILE))
 }
 
-/// A missing or unreadable file is no last meeting: continuing then starts
-/// a new page.
-fn read_last_meeting(path: &Path) -> Option<LastMeeting> {
-    std::fs::read(path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-}
-
-fn write_last_meeting(path: &Path, meeting: &LastMeeting) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(
-        path,
-        serde_json::to_vec_pretty(meeting).map_err(std::io::Error::other)?,
-    )
-}
-
 /// Whether the continue shortcut has a NoteCraft meeting to go back to.
 pub fn has_last_meeting(app: &AppHandle) -> bool {
     last_meeting_path(app)
-        .and_then(|path| read_last_meeting(&path))
+        .and_then(|path| continue_notes::read_json::<LastMeeting>(&path))
         .is_some()
-}
-
-/// The note this meeting writes: the last meeting's when the continue
-/// shortcut started it and that note is still there, else a new one.
-fn meeting_title(
-    folder: &Path,
-    started: chrono::DateTime<chrono::Local>,
-    mode: Mode,
-    continuing: Option<&LastMeeting>,
-) -> String {
-    match continuing {
-        Some(last) if folder.join(format!("{}.md", last.title)).is_file() => last.title.clone(),
-        _ => google_runner::unique_title(folder, started, mode),
-    }
 }
 
 fn run_meeting(app: &AppHandle, mode: Mode) {
@@ -320,10 +289,14 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
     let settings = crate::settings::get_settings(app);
     // Set when the continue shortcut started this meeting.
     let continuing =
-        crate::shorthand::google::rollover::take_continue_request(std::time::Instant::now());
+        crate::shorthand::continue_notes::take_continue_request(std::time::Instant::now());
     let last_path = last_meeting_path(app);
     let last = continuing
-        .then(|| last_path.as_deref().and_then(read_last_meeting))
+        .then(|| {
+            last_path
+                .as_deref()
+                .and_then(continue_notes::read_json::<LastMeeting>)
+        })
         .flatten();
     let agent_args = match settings.google_notes_agent.capture_args() {
         Ok(args) => args,
@@ -367,7 +340,12 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
     }
     // Continuing runs core on the last meeting's note again, so core finds
     // the page it made for that note and writes on in it.
-    let title = meeting_title(&folder, started, mode, last.as_ref());
+    let title = continue_notes::note_title(
+        &folder,
+        started,
+        mode,
+        last.as_ref().map(|last| last.title.as_str()),
+    );
     let note = format!("{title}.md");
     set_last_run(
         app,
@@ -376,7 +354,7 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
         },
     );
     if let Some(path) = &last_path {
-        if let Err(e) = write_last_meeting(
+        if let Err(e) = continue_notes::write_json(
             path,
             &LastMeeting {
                 title: title.clone(),
@@ -386,31 +364,8 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
         }
     }
 
-    // A continued meeting's note is already there, and init-note refuses to
-    // overwrite a note.
-    let init = (!folder.join(&note).exists()).then(|| {
-        engine
-            .command()
-            .args(["init-note", "--vault"])
-            .arg(&folder)
-            .args(["--note", note.as_str(), "--title", title.as_str()])
-            .stdin(Stdio::null())
-            .output()
-    });
-    match init {
-        None => {}
-        Some(Ok(output)) if output.status.success() => {}
-        Some(Ok(output)) => {
-            let stderr: Vec<String> = String::from_utf8_lossy(&output.stderr)
-                .lines()
-                .map(String::from)
-                .collect();
-            return fail(
-                title,
-                google_runner::failure_message(&stderr, output.status.code()),
-            );
-        }
-        Some(Err(e)) => return fail(title, format!("Couldn't start the notes engine: {e}")),
+    if let Err(message) = continue_notes::init_note(&engine, &folder, &note, &title) {
+        return fail(title, message);
     }
 
     let guidance_file = match google_runner::write_guidance_file(app, &folder, &title, mode) {
@@ -567,33 +522,15 @@ mod tests {
     }
 
     #[test]
-    fn continuing_reuses_the_last_note_while_it_is_there() {
+    fn the_last_meeting_record_round_trips() {
         let dir = std::env::temp_dir().join(format!("notecraft-continue-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let started = chrono::Local::now();
+        let path = dir.join(LAST_MEETING_FILE);
         let last = LastMeeting {
             title: "Meeting 2026-12-21 0900".into(),
         };
-        // The note is gone: a new meeting.
-        assert_ne!(
-            meeting_title(&dir, started, Mode::Meeting, Some(&last)),
-            last.title
-        );
-        std::fs::write(dir.join("Meeting 2026-12-21 0900.md"), "").unwrap();
-        assert_eq!(
-            meeting_title(&dir, started, Mode::Meeting, Some(&last)),
-            last.title
-        );
-        // Not continuing: always a new note.
-        assert_ne!(
-            meeting_title(&dir, started, Mode::Meeting, None),
-            last.title
-        );
-
-        let path = dir.join(LAST_MEETING_FILE);
-        assert_eq!(read_last_meeting(&path), None);
-        write_last_meeting(&path, &last).unwrap();
-        assert_eq!(read_last_meeting(&path), Some(last));
+        assert_eq!(continue_notes::read_json::<LastMeeting>(&path), None);
+        continue_notes::write_json(&path, &last).unwrap();
+        assert_eq!(continue_notes::read_json::<LastMeeting>(&path), Some(last));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
