@@ -172,7 +172,7 @@ pub struct EngineCommand {
 }
 
 impl EngineCommand {
-    pub(super) fn command(&self) -> Command {
+    pub(crate) fn command(&self) -> Command {
         let mut command = Command::new(&self.program);
         command.args(&self.leading_args);
         #[cfg(windows)]
@@ -315,7 +315,11 @@ pub fn engine_command() -> Option<EngineCommand> {
 /// "Meeting 2026-11-25 0930" (or "Notes …" for Assisted notes), with " 2",
 /// " 3"… when that note already exists. No characters that a file name or a
 /// doc tab would trip on.
-fn unique_title(folder: &Path, started: chrono::DateTime<chrono::Local>, mode: Mode) -> String {
+pub(crate) fn unique_title(
+    folder: &Path,
+    started: chrono::DateTime<chrono::Local>,
+    mode: Mode,
+) -> String {
     let base = format!("{} {}", title_prefix(mode), started.format("%Y-%m-%d %H%M"));
     (1..)
         .map(|n| {
@@ -329,7 +333,7 @@ fn unique_title(folder: &Path, started: chrono::DateTime<chrono::Local>, mode: M
         .expect("an unused title always exists")
 }
 
-fn title_prefix(mode: Mode) -> &'static str {
+pub(crate) fn title_prefix(mode: Mode) -> &'static str {
     match mode {
         Mode::AssistedNotes => "Notes",
         Mode::Meeting | Mode::Dictation => "Meeting",
@@ -403,7 +407,7 @@ fn capture_args(
 
 /// Writes the note-taking prompt chosen for `mode` next to the note, when it
 /// is one of the user's own. None means the engine's Default.
-fn write_guidance_file(
+pub(crate) fn write_guidance_file(
     app: &AppHandle,
     folder: &Path,
     title: &str,
@@ -432,7 +436,7 @@ fn guidance_path(folder: &Path, title: &str) -> PathBuf {
 const NOTES_TITLE_PREFIX: &str = "notes-title: ";
 
 /// The meeting's new name, when `line` is core's naming line.
-fn notes_title(line: &str) -> Option<&str> {
+pub(crate) fn notes_title(line: &str) -> Option<&str> {
     line.strip_prefix(NOTES_TITLE_PREFIX)
         .map(str::trim)
         .filter(|name| !name.is_empty())
@@ -440,7 +444,7 @@ fn notes_title(line: &str) -> Option<&str> {
 
 /// The last thing the engine said on stderr is the most useful reason; the
 /// exit code is the fallback.
-fn failure_message(stderr_tail: &[String], code: Option<i32>) -> String {
+pub(crate) fn failure_message(stderr_tail: &[String], code: Option<i32>) -> String {
     stderr_tail
         .iter()
         .rev()
@@ -490,7 +494,8 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
         .map(rollover::read)
         .unwrap_or_default();
     // Set when the continue shortcut started this meeting.
-    let continuing = rollover::take_continue_request(std::time::Instant::now());
+    let continuing =
+        crate::shorthand::continue_notes::take_continue_request(std::time::Instant::now());
     let plan = rollover::plan(
         settings.google_docs_layout,
         settings.google_docs_rollover,
@@ -554,10 +559,15 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
     }
     // Continuing runs core on the last meeting's note again, so core finds
     // the tab it made for that note and writes on in it.
-    let title = match &plan {
-        Plan::Continue { meeting, .. } => meeting.title.clone(),
-        _ => unique_title(&folder, started, mode),
-    };
+    let title = crate::shorthand::continue_notes::note_title(
+        &folder,
+        started,
+        mode,
+        match &plan {
+            Plan::Continue { meeting, .. } => Some(meeting.title.as_str()),
+            _ => None,
+        },
+    );
     let note = format!("{title}.md");
     set_last_run(
         app,
@@ -644,29 +654,10 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
         (chrono::Local::now() - started).num_milliseconds()
     );
 
-    // A continued meeting's note is already there, and init-note refuses to
-    // overwrite a note. Only a missing one (the app data folder was cleared)
-    // is made again.
-    let init = (!folder.join(&note).exists()).then(|| {
-        engine
-            .command()
-            .args(["init-note", "--vault"])
-            .arg(&folder)
-            .args(["--note", note.as_str(), "--title", title.as_str()])
-            .stdin(Stdio::null())
-            .output()
-    });
-    match init {
-        None => {}
-        Some(Ok(output)) if output.status.success() => {}
-        Some(Ok(output)) => {
-            let stderr: Vec<String> = String::from_utf8_lossy(&output.stderr)
-                .lines()
-                .map(String::from)
-                .collect();
-            return fail(title, failure_message(&stderr, output.status.code()));
-        }
-        Some(Err(e)) => return fail(title, format!("Couldn't start the notes engine: {e}")),
+    if let Err(message) =
+        crate::shorthand::continue_notes::init_note(&engine, &folder, &note, &title)
+    {
+        return fail(title, message);
     }
 
     let guidance_file = match write_guidance_file(app, &folder, &title, mode) {

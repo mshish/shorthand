@@ -607,6 +607,10 @@ pub struct AppSettings {
     /// Where meeting notes go. See `shorthand::google`.
     #[serde(default)]
     pub notes_target: crate::shorthand::google::NotesTarget,
+    /// Fork: where NoteCraft notes go and which NoteCraft runs. See
+    /// `shorthand::notecraft`.
+    #[serde(default)]
+    pub notecraft: crate::shorthand::notecraft::NoteCraftSettings,
     /// Fork: the client ID of a Google OAuth client the user brought, used
     /// in place of the built-in one when its secret is in the keyring too.
     #[serde(default)]
@@ -1225,9 +1229,9 @@ pub fn get_default_settings() -> AppSettings {
     let default_continue_notes_shortcut = "alt+c";
 
     bindings.insert(
-        crate::shorthand::google::rollover::CONTINUE_BINDING_ID.to_string(),
+        crate::shorthand::continue_notes::CONTINUE_BINDING_ID.to_string(),
         ShortcutBinding {
-            id: crate::shorthand::google::rollover::CONTINUE_BINDING_ID.to_string(),
+            id: crate::shorthand::continue_notes::CONTINUE_BINDING_ID.to_string(),
             name: "Continue Notes in Last Doc".to_string(),
             description: "Starts a meeting whose notes go in a new tab of the doc the last meeting went into. Does nothing while a capture is running.".to_string(),
             default_binding: default_continue_notes_shortcut.to_string(),
@@ -1317,6 +1321,7 @@ pub fn get_default_settings() -> AppSettings {
         dictation: crate::shorthand::dictation::DictationSettings::default(),
         assisted_notes: Default::default(),
         notes_target: Default::default(),
+        notecraft: Default::default(),
         google_oauth_client_id: None,
         google_notes_agent: Default::default(),
         google_docs_layout: Default::default(),

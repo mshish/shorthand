@@ -38,8 +38,8 @@ pub fn handle_shortcut_event(
         return;
     }
     // Fork: arms the next meeting to continue in the last Google Doc.
-    if binding_id == crate::shorthand::google::rollover::CONTINUE_BINDING_ID {
-        crate::shorthand::google::rollover::on_continue_shortcut(app, is_pressed);
+    if binding_id == crate::shorthand::continue_notes::CONTINUE_BINDING_ID {
+        crate::shorthand::continue_notes::on_continue_shortcut(app, is_pressed);
         return;
     }
 

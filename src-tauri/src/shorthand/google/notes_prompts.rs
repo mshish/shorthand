@@ -121,17 +121,19 @@ pub fn change_notes_prompt_selection(
 }
 
 /// The notes engine's built-in note-taking prompt for meetings (or, with
-/// `assisted`, for Assisted notes), as it writes for Google Docs. Shown read
-/// only, and as the starting text of a new prompt.
+/// `assisted`, for Assisted notes), as it writes for the chosen notes target
+/// (NoteCraft pages have no callouts, for one). Shown read only, and as the
+/// starting text of a new prompt.
 #[tauri::command]
 #[specta::specta]
-pub async fn default_notes_prompt(assisted: bool) -> Result<String, String> {
+pub async fn default_notes_prompt(app: AppHandle, assisted: bool) -> Result<String, String> {
+    let sink = guidance_sink(crate::settings::get_settings(&app).notes_target);
     let engine = super::runner::engine_command()
         .ok_or("The notes engine isn't installed with this build of Shorthand.")?;
     tauri::async_runtime::spawn_blocking(move || {
         let output = engine
             .command()
-            .args(default_guidance_args(assisted))
+            .args(default_guidance_args(sink, assisted))
             .stdin(Stdio::null())
             .output()
             .map_err(|e| format!("Couldn't start the notes engine: {e}"))?;
@@ -148,8 +150,17 @@ pub async fn default_notes_prompt(assisted: bool) -> Result<String, String> {
     .map_err(|e| e.to_string())?
 }
 
-fn default_guidance_args(assisted: bool) -> Vec<&'static str> {
-    let mut args = vec!["default-guidance", "--sink", "google"];
+/// The `--sink` core writes the guidance for. Obsidian has no note taker of
+/// its own here, so it shows the Google Docs guidance, as before.
+fn guidance_sink(target: super::NotesTarget) -> &'static str {
+    match target {
+        super::NotesTarget::NoteCraft => "notecraft",
+        super::NotesTarget::Obsidian | super::NotesTarget::GoogleDocs => "google",
+    }
+}
+
+fn default_guidance_args(sink: &'static str, assisted: bool) -> Vec<&'static str> {
+    let mut args = vec!["default-guidance", "--sink", sink];
     if assisted {
         args.push("--assisted-notes");
     }
@@ -211,14 +222,18 @@ mod tests {
     }
 
     #[test]
-    fn the_default_is_asked_for_in_the_google_docs_format() {
+    fn the_default_is_asked_for_in_the_target_s_format() {
         assert_eq!(
-            default_guidance_args(false),
+            default_guidance_args(guidance_sink(super::super::NotesTarget::GoogleDocs), false),
             ["default-guidance", "--sink", "google"]
         );
         assert_eq!(
-            default_guidance_args(true),
+            default_guidance_args(guidance_sink(super::super::NotesTarget::GoogleDocs), true),
             ["default-guidance", "--sink", "google", "--assisted-notes"]
+        );
+        assert_eq!(
+            default_guidance_args(guidance_sink(super::super::NotesTarget::NoteCraft), false),
+            ["default-guidance", "--sink", "notecraft"]
         );
     }
 }

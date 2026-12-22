@@ -5,6 +5,7 @@
 //!   meeting notes folder, and each meeting gets a new tab in it. `Never`
 //!   keeps every meeting in the one connected doc, as before.
 //! - **Continue**: with nothing recording, the `continue_notes_doc` shortcut
+//!   (`shorthand::continue_notes`, shared with NoteCraft)
 //!   starts a meeting that picks up the last meeting's notes where they are,
 //!   whatever the layout and rollover say now. In "a tab per meeting" that is
 //!   the last meeting's tab; in "a doc per meeting" it is the last meeting's
@@ -20,8 +21,6 @@ use chrono::{Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, Instant};
 
 use super::GoogleDocsLayout;
 
@@ -122,18 +121,11 @@ pub fn state_path(app_data_dir: &Path) -> PathBuf {
 
 /// A missing or unreadable file is no state: the worst case is one new doc.
 pub fn read(path: &Path) -> RolloverState {
-    std::fs::read(path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+    crate::shorthand::continue_notes::read_json(path).unwrap_or_default()
 }
 
 pub fn write(path: &Path, state: &RolloverState) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let bytes = serde_json::to_vec_pretty(state).map_err(std::io::Error::other)?;
-    std::fs::write(path, bytes)
+    crate::shorthand::continue_notes::write_json(path, state)
 }
 
 /// Where the next meeting's notes go, decided before anything is created.
@@ -193,111 +185,6 @@ pub fn plan(
         }),
         None => Plan::NewPeriodDoc { key, name },
     }
-}
-
-/// The "continue notes in the last meeting doc" shortcut's binding id.
-pub const CONTINUE_BINDING_ID: &str = "continue_notes_doc";
-
-/// Registered only while Google Docs is the notes target: it does nothing
-/// for Obsidian, and a global shortcut that does nothing still takes the
-/// combo from every other app.
-pub fn continue_binding_active(settings: &crate::settings::AppSettings) -> bool {
-    settings.notes_target == super::NotesTarget::GoogleDocs
-}
-
-/// Registers or unregisters the shortcut after the notes target changed.
-pub fn sync_continue_binding(
-    app: &tauri::AppHandle,
-    before: &crate::settings::AppSettings,
-    after: &crate::settings::AppSettings,
-) -> Result<(), String> {
-    let now = continue_binding_active(after);
-    if continue_binding_active(before) == now {
-        return Ok(());
-    }
-    let Some(binding) = after.bindings.get(CONTINUE_BINDING_ID).cloned() else {
-        return Ok(());
-    };
-    if now {
-        crate::shortcut::register_shortcut(app, binding)
-    } else {
-        crate::shortcut::unregister_shortcut(app, binding)
-    }
-}
-
-/// How long "Already taking notes" stays up: the overlay's own notice hold.
-const ALREADY_TAKING_NOTES_HOLD: Duration = Duration::from_secs(4);
-
-/// With nothing recording, a press starts a Meeting capture that continues in
-/// the last doc; with no earlier doc, that meeting goes where the layout and
-/// rollover put it. While any capture runs, the capture is left alone and a
-/// brief "Already taking notes" notice says why nothing happened.
-pub fn on_continue_shortcut(app: &tauri::AppHandle, is_pressed: bool) {
-    if !is_pressed {
-        return;
-    }
-    let recording = tauri::Manager::try_state::<
-        std::sync::Arc<crate::managers::audio::AudioRecordingManager>,
-    >(app)
-    .is_some_and(|audio| audio.is_recording());
-    if recording {
-        show_already_taking_notes(app);
-        return;
-    }
-    let has_last = crate::portable::app_data_dir(app)
-        .ok()
-        .is_some_and(|dir| read(&state_path(&dir)).last.is_some());
-    if has_last {
-        // Recorded before the start, so the meeting finds it as its notes
-        // run begins.
-        request_continue(Instant::now());
-    }
-    log::info!("Continue notes: starting a meeting (continuing: {has_last})");
-    crate::shorthand::tray_modes::start(app, crate::shorthand::mode::Mode::Meeting);
-}
-
-/// The same channel live typing uses to refuse a press during a capture: the
-/// overlay belongs to the running meeting, so the notice goes to the app and
-/// the tray instead, and clears itself.
-fn show_already_taking_notes(app: &tauri::AppHandle) {
-    use crate::notices::{self, Notice, NoticeCode, NoticeSource};
-    notices::raise_without_overlay(
-        app,
-        Notice::new(NoticeCode::AlreadyTakingNotes, NoticeSource::Model),
-    );
-    let app = app.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(ALREADY_TAKING_NOTES_HOLD);
-        notices::clear_matching(
-            &app,
-            NoticeSource::Model,
-            Some(NoticeCode::AlreadyTakingNotes),
-        );
-    });
-}
-
-/// When the shortcut last started a meeting meant to continue in the last
-/// doc. Taken once by that meeting's notes run.
-static CONTINUE_REQUESTED: Mutex<Option<Instant>> = Mutex::new(None);
-
-/// A request older than this is dropped rather than taken: the capture it
-/// started never reached the notes run (it failed to start, or was not a
-/// Google Docs meeting), and a later, ordinary meeting must not continue.
-const CONTINUE_REQUEST_TTL: Duration = Duration::from_secs(30);
-
-fn request_continue(now: Instant) {
-    *CONTINUE_REQUESTED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner) = Some(now);
-}
-
-/// Whether the meeting starting now was started by the shortcut to continue.
-pub fn take_continue_request(now: Instant) -> bool {
-    let requested = CONTINUE_REQUESTED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .take();
-    requested.is_some_and(|at| now.saturating_duration_since(at) <= CONTINUE_REQUEST_TTL)
 }
 
 #[cfg(test)]
@@ -614,21 +501,5 @@ mod tests {
         assert!(read(&path).last.is_some());
         std::fs::write(&path, b"not json").unwrap();
         assert_eq!(read(&path), RolloverState::default());
-    }
-
-    #[test]
-    fn the_started_meeting_takes_the_request_once_and_a_stale_one_is_dropped() {
-        let t0 = Instant::now();
-        take_continue_request(t0);
-        request_continue(t0);
-        assert!(take_continue_request(t0 + Duration::from_secs(2)));
-        assert!(!take_continue_request(t0 + Duration::from_secs(3)));
-        // A start that never reached the notes run must not make a later,
-        // ordinary meeting continue.
-        request_continue(t0);
-        assert!(!take_continue_request(
-            t0 + CONTINUE_REQUEST_TTL + Duration::from_secs(1)
-        ));
-        assert!(!take_continue_request(t0 + Duration::from_secs(1)));
     }
 }
