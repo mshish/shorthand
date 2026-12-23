@@ -1215,26 +1215,26 @@ impl ShortcutAction for TranscribeAction {
                         Ok(_) if samples.is_empty() => Ok((String::new(), None, None)),
                         Ok(_) => tm
                             .transcribe_recording(samples)
-                            .map(|Transcription { text, language }| (text, language, None))
-                            .or_else(|err| {
-                                // The other side's transcript is finished and
-                                // has nothing to do with this failure, so keep
-                                // it, with whatever the live decode had of the
-                                // microphone's.
-                                let merger = ah.state::<StreamTranscriptMerger>();
-                                let mic_text = merger.mic_committed();
-                                if rm.was_cancelled_since(cancel_generation)
-                                    || (mic_text.trim().is_empty()
-                                        && !merger.has_dual_speaker_output(system_stream.as_ref()))
-                                {
-                                    return Err(err);
-                                }
-                                error!("Microphone transcription failed: {err}");
-                                missing_words = Some(NoticeCode::OwnWordsMissing);
-                                Ok((mic_text, None, None))
-                            }),
+                            .map(|Transcription { text, language }| (text, language, None)),
                         Err(err) => Err(err),
                     }
+                    .or_else(|err| {
+                        // The other side's transcript is finished and
+                        // has nothing to do with this failure, so keep
+                        // it, with whatever the live decode had of the
+                        // microphone's.
+                        let merger = ah.state::<StreamTranscriptMerger>();
+                        let mic_text = merger.mic_committed();
+                        if rm.was_cancelled_since(cancel_generation)
+                            || (mic_text.trim().is_empty()
+                                && !merger.has_dual_speaker_output(system_stream.as_ref()))
+                        {
+                            return Err(err);
+                        }
+                        error!("Microphone transcription failed: {err}");
+                        missing_words = Some(NoticeCode::OwnWordsMissing);
+                        Ok((mic_text, None, None))
+                    })
                     .map(|(mic_text, language, mic_stream)| {
                         let settings = get_settings(&ah);
                         let merger = ah.state::<StreamTranscriptMerger>();
