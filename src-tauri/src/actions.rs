@@ -11,7 +11,7 @@ use crate::managers::transcription::{
     cancel_active_streams, transcription_managers, ActiveStreamManagers, StreamTranscriptMerger,
     StreamWorkKind, Transcription, TranscriptionManager,
 };
-use crate::notices::{self, Notice, NoticeCode, NoticeSource};
+use crate::notices::{self, Notice, NoticeCode, NoticeLevel, NoticeSource};
 use crate::settings::{get_settings, AppSettings, OverlayStyle, APPLE_INTELLIGENCE_PROVIDER_ID};
 use crate::shortcut;
 use crate::tray::{set_tray_state, TrayIconState};
@@ -1119,7 +1119,13 @@ impl ShortcutAction for TranscribeAction {
                     return;
                 }
 
-                if nothing_captured(samples.len(), system_samples) {
+                // A system lane that failed reports no samples either, but may
+                // have words already.
+                if nothing_captured(samples.len(), system_samples)
+                    && !ah
+                        .state::<StreamTranscriptMerger>()
+                        .has_dual_speaker_output(None)
+                {
                     debug!("Recording produced no audio samples; skipping persistence");
                     if let (Some(hub), Some(session)) =
                         (crate::follow_stream::hub(&ah), follow_stream_session)
@@ -1183,18 +1189,22 @@ impl ShortcutAction for TranscribeAction {
                         .as_ref()
                         .and_then(|manager| manager.begin_finalize_stream(system_samples));
                     let mic_stream_result = tm.finalize_stream_detailed(samples.len());
+                    // A lane that is running always has something to finalize.
+                    let system_never_ran =
+                        system_manager.is_some() && system_pending.is_none() && system_samples > 0;
                     let system_stream_result = match (system_manager, system_pending) {
                         (Some(manager), Some(pending)) => manager.finish_finalize_stream(pending),
                         _ => Ok(None),
                     };
                     // Which side of the transcript is cut short, if one is. The
                     // paste raises it: a successful one clears what's there.
-                    let mut missing_words = (system_stream_result.is_err()
+                    let mut missing_words = (system_never_ran
+                        || system_stream_result.is_err()
                         || ah
                             .state::<StreamTranscriptMerger>()
                             .lost_system_text(&system_stream_result))
                     .then_some(NoticeCode::OthersWordsMissing);
-                    if input_silent && samples.is_empty() {
+                    if missing_words.is_none() && input_silent && samples.is_empty() {
                         missing_words = Some(NoticeCode::MicrophoneSilent);
                     }
                     let (mic_stream_result, system_stream) =
@@ -1224,7 +1234,8 @@ impl ShortcutAction for TranscribeAction {
                         // it, with whatever the live decode had of the
                         // microphone's.
                         let merger = ah.state::<StreamTranscriptMerger>();
-                        let mic_text = merger.mic_committed();
+                        let mic_text =
+                            merger.mic_committed(system_stream.as_ref(), &get_settings(&ah));
                         if rm.was_cancelled_since(cancel_generation)
                             || (mic_text.trim().is_empty()
                                 && !merger.has_dual_speaker_output(system_stream.as_ref()))
@@ -1515,8 +1526,11 @@ impl ShortcutAction for TranscribeAction {
                                                 let notice = missing_words
                                                     .or(post_process_failed
                                                         .then_some(NoticeCode::PostProcessFailed))
-                                                    .map(|code| {
-                                                        Notice::new(code, NoticeSource::Dictation)
+                                                    .map(|code| Notice {
+                                                        // The transcript is out, whatever is
+                                                        // missing from it.
+                                                        level: NoticeLevel::Warning,
+                                                        ..Notice::new(code, NoticeSource::Dictation)
                                                     });
                                                 (TranscriptionOutcome::Typed, notice)
                                             }

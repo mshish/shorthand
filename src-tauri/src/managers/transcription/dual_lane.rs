@@ -130,9 +130,18 @@ impl StreamTranscriptMerger {
     }
 
     /// What the live decode has of the microphone's side so far. Empty outside a
-    /// session with both lanes, which is the only kind that keeps a log.
-    pub fn mic_committed(&self) -> String {
-        self.state.lock().unwrap().mic_committed.clone()
+    /// session with both lanes, which is the only kind that keeps a log. Cleaned
+    /// up as the system lane's is, when there is one: they run the same model.
+    pub fn mic_committed(
+        &self,
+        system_stream: Option<&FinalizedStreamResult>,
+        settings: &AppSettings,
+    ) -> String {
+        let raw = self.state.lock().unwrap().mic_committed.clone();
+        match system_stream {
+            Some(context) => context.post_process_turn(raw, settings),
+            None => raw,
+        }
     }
 
     /// Render the ordered commit log. Mic-only runs deliberately return the
@@ -596,7 +605,7 @@ mod tests {
         merger.observe_committed(StreamSource::Mic, "when do we ship");
         merger.observe_committed(StreamSource::System, "ship it on friday");
 
-        let mic_text = merger.mic_committed();
+        let mic_text = merger.mic_committed(Some(&system), &settings);
         assert_eq!(
             merger.render(&mic_text, None, Some(&system), &settings, "You", "System"),
             "You: when do we ship\nSystem: ship it on friday"
