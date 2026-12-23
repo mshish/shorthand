@@ -276,6 +276,15 @@ zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] 
 tao = { git = "https://github.com/cjpais/tao", rev = "c3bee28c1d446d95f08c95c3b6f8d4bde052b876" }
 tao-macros = { git = "https://github.com/cjpais/tao", rev = "c3bee28c1d446d95f08c95c3b6f8d4bde052b876" }
 
+# transcribe-cpp 0.6.0 plus two fixes for the "buffered" live mode, which Parakeet
+# Unified English and Nemotron Labs Unified ASR use: live transcription costs
+# about a third of the processor time, and the audio already transcribed no
+# longer stays in memory. All three crates must come from the same rev, for the
+# reason given for tao-macros above. Go back to crates.io once a release has both.
+transcribe-cpp = { git = "https://github.com/mshish/transcribe.cpp", rev = "44944a7ecf8afbb371396ec949c9cd50a46da9f8" }
+transcribe-cpp-sys = { git = "https://github.com/mshish/transcribe.cpp", rev = "44944a7ecf8afbb371396ec949c9cd50a46da9f8" }
+transcribe-cpp-types = { git = "https://github.com/mshish/transcribe.cpp", rev = "44944a7ecf8afbb371396ec949c9cd50a46da9f8" }
+
 [dev-dependencies]
 tempfile = "3"
 # Test-only tokio features for the local socket servers exercising the
