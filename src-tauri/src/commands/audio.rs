@@ -643,6 +643,12 @@ pub async fn get_available_microphones() -> Result<Vec<AudioDevice>, String> {
 #[tauri::command]
 #[specta::specta]
 pub async fn set_selected_microphone(app: AppHandle, device_name: String) -> Result<(), String> {
+    let rm = app.state::<Arc<AudioRecordingManager>>().inner().clone();
+    // Before saving, so a refused change doesn't take effect later.
+    if rm.is_recording() {
+        return Err("Cannot change the microphone while recording".to_string());
+    }
+
     let mut settings = get_settings(&app);
     settings.selected_microphone = if device_name == "default" {
         None
@@ -654,7 +660,6 @@ pub async fn set_selected_microphone(app: AppHandle, device_name: String) -> Res
     // Update the audio manager to use the new device. update_selected_device
     // can restart the cpal stream (blocking CoreAudio) — run it on a blocking
     // thread, not inline on the webview/main run loop.
-    let rm = app.state::<Arc<AudioRecordingManager>>().inner().clone();
     tokio::task::spawn_blocking(move || rm.update_selected_device())
         .await
         .map_err(|e| format!("audio task join failed: {}", e))?

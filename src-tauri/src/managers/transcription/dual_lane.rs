@@ -104,6 +104,21 @@ impl StreamTranscriptMerger {
         });
     }
 
+    /// Whether [`Self::render`] will label both speakers. Ask before rendering,
+    /// which takes the commit log.
+    pub fn has_dual_speaker_output(&self, system_stream: Option<&FinalizedStreamResult>) -> bool {
+        match system_stream {
+            Some(_) => has_dual_speaker_output(system_stream),
+            None => !self
+                .state
+                .lock()
+                .unwrap()
+                .system_committed
+                .trim()
+                .is_empty(),
+        }
+    }
+
     /// Render the ordered commit log. Mic-only runs deliberately return the
     /// primary manager's final text unchanged, preserving existing output bytes.
     pub fn render(
@@ -116,26 +131,34 @@ impl StreamTranscriptMerger {
         system_label: &str,
     ) -> String {
         let state = std::mem::take(&mut *self.state.lock().unwrap());
-        let Some(system_stream) = filter_dual_speaker(system_stream) else {
+        // `None` means the lane's worker died or saw only part of the audio.
+        // What it had already committed is still what the others said.
+        let lost_system_text = system_stream.is_none() && !state.system_committed.trim().is_empty();
+        let system_stream = filter_dual_speaker(system_stream);
+        if system_stream.is_none() && !lost_system_text {
             return mic_final.to_string();
-        };
+        }
 
         let mut commits = state.commits;
         if let Some(mic_stream) = mic_stream {
             append_missing_final_tail(&mut commits, StreamSource::Mic, &mic_stream.raw);
         }
-        append_missing_final_tail(&mut commits, StreamSource::System, &system_stream.raw);
+        if let Some(system_stream) = system_stream {
+            append_missing_final_tail(&mut commits, StreamSource::System, &system_stream.raw);
+        }
         let mut turns = coalesce_stream_commits(&commits);
         if !mic_final.trim().is_empty()
             && !turns.iter().any(|turn| turn.source == StreamSource::Mic)
         {
             turns.insert(0, StreamTurn::fallback(StreamSource::Mic, mic_final));
         }
-        if !turns.iter().any(|turn| turn.source == StreamSource::System) {
-            turns.push(StreamTurn::fallback(
-                StreamSource::System,
-                &system_stream.filtered,
-            ));
+        if let Some(system_stream) = system_stream {
+            if !turns.iter().any(|turn| turn.source == StreamSource::System) {
+                turns.push(StreamTurn::fallback(
+                    StreamSource::System,
+                    &system_stream.filtered,
+                ));
+            }
         }
 
         let mut used_batch_mic = false;
@@ -151,7 +174,12 @@ impl StreamTranscriptMerger {
                         }
                         None => return None,
                     },
-                    StreamSource::System => system_stream.post_process_turn(turn.text, settings),
+                    // Both lanes run the same model and settings, so a lost
+                    // lane's text is cleaned up the way the microphone's is.
+                    StreamSource::System => match system_stream.or(mic_stream) {
+                        Some(context) => context.post_process_turn(turn.text, settings),
+                        None => turn.text,
+                    },
                 };
                 let text = text.trim();
                 if text.is_empty() {
@@ -281,7 +309,7 @@ fn filter_dual_speaker(
     system_stream.filter(|result| !result.filtered.trim().is_empty())
 }
 
-pub fn has_dual_speaker_output(system_stream: Option<&FinalizedStreamResult>) -> bool {
+fn has_dual_speaker_output(system_stream: Option<&FinalizedStreamResult>) -> bool {
     filter_dual_speaker(system_stream).is_some()
 }
 
@@ -513,6 +541,49 @@ mod tests {
             custom_words_prompted: false,
             language: None,
         }
+    }
+
+    #[test]
+    fn a_lost_system_lane_keeps_what_it_had_already_committed() {
+        let settings = AppSettings::default();
+        let mic = finalized("hello there", &settings);
+        let merger = StreamTranscriptMerger::default();
+        merger.begin_session(true);
+        merger.observe_committed(StreamSource::Mic, "hello there");
+        merger.observe_committed(StreamSource::System, "two hours of the other side");
+
+        assert!(merger.has_dual_speaker_output(None));
+        // What `stop` passes when the lane's worker died: its finalize is `Ok(None)`.
+        assert_eq!(
+            merger.render(&mic.filtered, Some(&mic), None, &settings, "You", "System"),
+            "You: hello there\nSystem: two hours of the other side"
+        );
+    }
+
+    #[test]
+    fn a_meeting_where_only_the_others_spoke_renders_their_words() {
+        let settings = AppSettings::default();
+        let system = finalized("the budget is approved", &settings);
+        let merger = StreamTranscriptMerger::default();
+        merger.begin_session(true);
+        merger.observe_committed(StreamSource::System, "the budget is approved");
+
+        assert_eq!(
+            merger.render("", None, Some(&system), &settings, "You", "System"),
+            "System: the budget is approved"
+        );
+    }
+
+    #[test]
+    fn a_system_lane_that_said_nothing_leaves_the_microphone_text_alone() {
+        let settings = AppSettings::default();
+        let merger = StreamTranscriptMerger::default();
+        merger.begin_session(true);
+        assert!(!merger.has_dual_speaker_output(None));
+        assert_eq!(
+            merger.render("just me", None, None, &settings, "You", "System"),
+            "just me"
+        );
     }
 
     #[test]
