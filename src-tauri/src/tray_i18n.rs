@@ -49,11 +49,14 @@ pub fn merged_transcript_retry_error_for_app(app: &AppHandle, text: &str) -> Opt
     is_merged_transcript(text).then_some(labels.retry_unavailable)
 }
 
+/// Whether the text has the others' side of a Meeting in it, with or without
+/// the microphone's: only the microphone is recorded, so transcribing it again
+/// would replace the others' words with none.
 pub(crate) fn is_merged_transcript(text: &str) -> bool {
     TRANSCRIPT_TRANSLATIONS.values().any(|strings| {
         let mic = format!("{}: ", strings.speaker_mic);
         let system = format!("{}: ", strings.speaker_system);
-        text.lines().any(|line| line.starts_with(&mic))
+        (text.starts_with(&mic) || text.starts_with(&system))
             && text.lines().any(|line| line.starts_with(&system))
     })
 }
@@ -115,7 +118,10 @@ mod tests {
     #[test]
     fn merged_transcripts_are_detected_but_mic_only_text_is_retryable() {
         assert!(is_merged_transcript("You: hello\nSystem: hi"));
+        // The microphone's side failed, or nobody spoke into it.
+        assert!(is_merged_transcript("System: hi\nSystem: there"));
         assert!(!is_merged_transcript("hello"));
+        assert!(!is_merged_transcript("Notes on\nSystem: hi"));
         assert!(!is_merged_transcript("You: hello"));
     }
 }

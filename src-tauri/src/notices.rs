@@ -59,6 +59,11 @@ pub enum NoticeCode {
     /// Fork: the continue-notes shortcut was pressed while a capture runs,
     /// so it started nothing (`shorthand::google::rollover`).
     AlreadyTakingNotes,
+    /// Fork: a Meeting's transcript came out without all of the microphone's
+    /// side.
+    OwnWordsMissing,
+    /// Fork: a Meeting's transcript came out without all of the others' side.
+    OthersWordsMissing,
 }
 
 impl NoticeCode {
@@ -76,9 +81,11 @@ impl NoticeCode {
             | Self::FileTranscriptionFailed
             | Self::RetryTranscriptionFailed
             | Self::LiveTypeNeedsStreaming => NoticeLevel::Error,
-            Self::PostProcessFailed | Self::FilePostProcessFailed | Self::AlreadyTakingNotes => {
-                NoticeLevel::Warning
-            }
+            Self::PostProcessFailed
+            | Self::FilePostProcessFailed
+            | Self::AlreadyTakingNotes
+            | Self::OwnWordsMissing
+            | Self::OthersWordsMissing => NoticeLevel::Warning,
         }
     }
 
@@ -100,6 +107,8 @@ impl NoticeCode {
             Self::RetryTranscriptionFailed => &strings.retry_transcription_failed_title,
             Self::LiveTypeNeedsStreaming => &strings.live_type_needs_streaming_title,
             Self::AlreadyTakingNotes => &strings.already_taking_notes_title,
+            Self::OwnWordsMissing => &strings.own_words_missing_title,
+            Self::OthersWordsMissing => &strings.others_words_missing_title,
         }
     }
 }

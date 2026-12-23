@@ -8,10 +8,10 @@ use crate::managers::history::HistoryManager;
 use crate::managers::model::ModelManager;
 use crate::managers::transcription::policy::{live_decode, LiveDecode, ModelTraits};
 use crate::managers::transcription::{
-    cancel_active_streams, has_dual_speaker_output, transcription_managers, ActiveStreamManagers,
-    StreamTranscriptMerger, StreamWorkKind, Transcription, TranscriptionManager,
+    cancel_active_streams, transcription_managers, ActiveStreamManagers, StreamTranscriptMerger,
+    StreamWorkKind, Transcription, TranscriptionManager,
 };
-use crate::notices::{self, Notice, NoticeCode, NoticeSource};
+use crate::notices::{self, Notice, NoticeCode, NoticeLevel, NoticeSource};
 use crate::settings::{get_settings, AppSettings, OverlayStyle, APPLE_INTELLIGENCE_PROVIDER_ID};
 use crate::shortcut;
 use crate::tray::{set_tray_state, TrayIconState};
@@ -69,6 +69,12 @@ fn emit_transcription_complete(
     if let Err(e) = event.emit(app) {
         warn!("Failed to emit transcription complete: {e}");
     }
+}
+
+/// Nothing on either lane. A Meeting where only the others spoke, or one with
+/// a muted microphone, still has a transcript.
+fn nothing_captured(mic_samples: usize, system_samples: usize) -> bool {
+    mic_samples == 0 && system_samples == 0
 }
 
 /// Nothing to type: `Silent` if the microphone sent only zeros, else `Empty`.
@@ -1113,7 +1119,13 @@ impl ShortcutAction for TranscribeAction {
                     return;
                 }
 
-                if samples.is_empty() {
+                // A system lane that failed reports no samples either, but may
+                // have words already.
+                if nothing_captured(samples.len(), system_samples)
+                    && !ah
+                        .state::<StreamTranscriptMerger>()
+                        .has_dual_speaker_output(None)
+                {
                     debug!("Recording produced no audio samples; skipping persistence");
                     if let (Some(hub), Some(session)) =
                         (crate::follow_stream::hub(&ah), follow_stream_session)
@@ -1144,7 +1156,9 @@ impl ShortcutAction for TranscribeAction {
                     } else {
                         String::new()
                     };
-                    let wav_handle = if save_recordings {
+                    // The recording kept is the microphone's, so with nothing
+                    // on it there is no file to keep.
+                    let wav_handle = if save_recordings && sample_count > 0 {
                         let wav_path = hm.recordings_dir().join(&file_name);
                         let wav_path_for_verify = wav_path.clone();
                         let samples_for_wav = samples.clone();
@@ -1175,10 +1189,24 @@ impl ShortcutAction for TranscribeAction {
                         .as_ref()
                         .and_then(|manager| manager.begin_finalize_stream(system_samples));
                     let mic_stream_result = tm.finalize_stream_detailed(samples.len());
+                    // A lane that is running always has something to finalize.
+                    let system_never_ran =
+                        system_manager.is_some() && system_pending.is_none() && system_samples > 0;
                     let system_stream_result = match (system_manager, system_pending) {
                         (Some(manager), Some(pending)) => manager.finish_finalize_stream(pending),
                         _ => Ok(None),
                     };
+                    // Which side of the transcript is cut short, if one is. The
+                    // paste raises it: a successful one clears what's there.
+                    let mut missing_words = (system_never_ran
+                        || system_stream_result.is_err()
+                        || ah
+                            .state::<StreamTranscriptMerger>()
+                            .lost_system_text(&system_stream_result))
+                    .then_some(NoticeCode::OthersWordsMissing);
+                    if missing_words.is_none() && input_silent && samples.is_empty() {
+                        missing_words = Some(NoticeCode::MicrophoneSilent);
+                    }
                     let (mic_stream_result, system_stream) =
                         combine_finalize_results(mic_stream_result, system_stream_result);
                     let transcription_result = match mic_stream_result {
@@ -1194,15 +1222,36 @@ impl ShortcutAction for TranscribeAction {
                         )),
                         // The live decode is already finalized above, so this
                         // is upstream's batch run of the whole recording.
+                        Ok(_) if samples.is_empty() => Ok((String::new(), None, None)),
                         Ok(_) => tm
                             .transcribe_recording(samples)
                             .map(|Transcription { text, language }| (text, language, None)),
                         Err(err) => Err(err),
                     }
+                    .or_else(|err| {
+                        // The other side's transcript is finished and
+                        // has nothing to do with this failure, so keep
+                        // it, with whatever the live decode had of the
+                        // microphone's.
+                        let merger = ah.state::<StreamTranscriptMerger>();
+                        let mic_text =
+                            merger.mic_committed(system_stream.as_ref(), &get_settings(&ah));
+                        if rm.was_cancelled_since(cancel_generation)
+                            || (mic_text.trim().is_empty()
+                                && !merger.has_dual_speaker_output(system_stream.as_ref()))
+                        {
+                            return Err(err);
+                        }
+                        error!("Microphone transcription failed: {err}");
+                        missing_words = Some(NoticeCode::OwnWordsMissing);
+                        Ok((mic_text, None, None))
+                    })
                     .map(|(mic_text, language, mic_stream)| {
                         let settings = get_settings(&ah);
-                        let merged_dual_speaker = has_dual_speaker_output(system_stream.as_ref());
-                        let rendered = ah.state::<StreamTranscriptMerger>().render(
+                        let merger = ah.state::<StreamTranscriptMerger>();
+                        let merged_dual_speaker =
+                            merger.has_dual_speaker_output(system_stream.as_ref());
+                        let rendered = merger.render(
                             &mic_text,
                             mic_stream.as_ref(),
                             system_stream.as_ref(),
@@ -1317,7 +1366,10 @@ impl ShortcutAction for TranscribeAction {
                             // Save to history when either artifact is being kept:
                             // the WAV (wav_saved) or the transcript text
                             // (save_transcripts). The unkept side is stored empty.
-                            if wav_saved || save_transcripts {
+                            // With no microphone audio and no words from the
+                            // others there is nothing worth a history row.
+                            let nothing_heard = sample_count == 0 && transcription.is_empty();
+                            if (wav_saved || save_transcripts) && !nothing_heard {
                                 let history_text = if save_transcripts {
                                     transcription
                                 } else {
@@ -1471,12 +1523,15 @@ impl ShortcutAction for TranscribeAction {
                                                         NoticeSource::Dictation,
                                                     );
                                                 }
-                                                let notice = post_process_failed.then(|| {
-                                                    Notice::new(
-                                                        NoticeCode::PostProcessFailed,
-                                                        NoticeSource::Dictation,
-                                                    )
-                                                });
+                                                let notice = missing_words
+                                                    .or(post_process_failed
+                                                        .then_some(NoticeCode::PostProcessFailed))
+                                                    .map(|code| Notice {
+                                                        // The transcript is out, whatever is
+                                                        // missing from it.
+                                                        level: NoticeLevel::Warning,
+                                                        ..Notice::new(code, NoticeSource::Dictation)
+                                                    });
                                                 (TranscriptionOutcome::Typed, notice)
                                             }
                                             Ok(utils::PasteOutcome::Blocked) => (
@@ -1730,9 +1785,9 @@ pub static ACTION_MAP: Lazy<HashMap<String, Arc<dyn ShortcutAction>>> = Lazy::ne
 mod tests {
     use super::{
         combine_finalize_results, complete_unless_cancelled, gated_post_processed_fields,
-        is_blank_transcription, non_blank_post_processed_text, post_process_with_key,
-        should_use_streaming_overlay, start_failure_code, strip_invisible_chars, strip_think_block,
-        PostProcessOutcome,
+        is_blank_transcription, non_blank_post_processed_text, nothing_captured,
+        post_process_with_key, should_use_streaming_overlay, start_failure_code,
+        strip_invisible_chars, strip_think_block, PostProcessOutcome,
     };
     use crate::follow_stream::StartFailureCode;
     use crate::settings::{get_default_settings, AppSettings, OverlayStyle};
@@ -1785,6 +1840,13 @@ mod tests {
         tauri::async_runtime::block_on(post_process_with_key(settings, transcription, |_| {
             Ok(String::new())
         }))
+    }
+
+    #[test]
+    fn a_meeting_where_only_the_others_spoke_is_not_empty() {
+        assert!(nothing_captured(0, 0));
+        assert!(!nothing_captured(0, 16_000 * 60));
+        assert!(!nothing_captured(16_000, 0));
     }
 
     #[test]

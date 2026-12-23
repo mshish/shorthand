@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSettings } from "../../hooks/useSettings";
 import { Input } from "../ui/Input";
@@ -17,12 +17,17 @@ export const HistoryLimit: React.FC<HistoryLimitProps> = ({
   const { getSetting, updateSetting, isUpdating } = useSettings();
 
   const historyLimit = getSetting("history_limit") ?? 5;
+  // Saving a lower limit deletes recordings straight away, so a half-typed
+  // number must not count: "50" passes through "5".
+  const [draft, setDraft] = useState<string | null>(null);
 
-  const handleChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const value = parseInt(event.target.value, 10);
-    if (!isNaN(value) && value >= 0) {
+  const save = () => {
+    if (draft === null) return;
+    const value = parseInt(draft, 10);
+    if (!isNaN(value) && value >= 0 && value !== historyLimit) {
       updateSetting("history_limit", value);
     }
+    setDraft(null);
   };
 
   return (
@@ -38,8 +43,16 @@ export const HistoryLimit: React.FC<HistoryLimitProps> = ({
           type="number"
           min="0"
           max="1000"
-          value={historyLimit}
-          onChange={handleChange}
+          value={draft ?? historyLimit}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={() => {
+            // Going to another window blurs the field too, mid-number.
+            if (document.hasFocus()) save();
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") save();
+            if (event.key === "Escape") setDraft(null);
+          }}
           disabled={isUpdating("history_limit")}
           className="w-20"
         />

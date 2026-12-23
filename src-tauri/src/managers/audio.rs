@@ -367,6 +367,12 @@ pub enum RecordingState {
     Stopping,
 }
 
+/// Whether a device change may restart the microphone stream now. Under a
+/// recording it would discard everything recorded so far.
+fn may_reopen_stream(state: &RecordingState) -> bool {
+    matches!(state, RecordingState::Idle)
+}
+
 #[derive(Clone, Debug)]
 pub enum MicrophoneMode {
     AlwaysOn,
@@ -1589,6 +1595,14 @@ impl AudioRecordingManager {
     }
 
     pub fn update_selected_device(&self) -> Result<(), anyhow::Error> {
+        // Serialize against recording start/stop, as the channel change below
+        // does: restarting an active capture discards everything it recorded.
+        let state = self.state.lock().unwrap();
+        if !may_reopen_stream(&state) {
+            return Err(anyhow::anyhow!(
+                "Cannot change the microphone while recording"
+            ));
+        }
         // Device settings changed; re-enumerate the device and restart capture.
         self.invalidate_device_cache();
         let was_open = *self.is_open.lock().unwrap();
@@ -1597,6 +1611,7 @@ impl AudioRecordingManager {
             self.stop_microphone_stream();
             self.start_microphone_stream()?;
         }
+        drop(state);
         Ok(())
     }
 
@@ -1931,6 +1946,15 @@ impl AudioRecordingManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_microphone_change_never_restarts_the_stream_under_a_recording() {
+        assert!(may_reopen_stream(&RecordingState::Idle));
+        assert!(!may_reopen_stream(&RecordingState::Stopping));
+        assert!(!may_reopen_stream(&RecordingState::Recording {
+            binding_id: "transcribe".to_string()
+        }));
+    }
 
     // Read only, so running the tests never mutes anything.
     #[cfg(target_os = "macos")]

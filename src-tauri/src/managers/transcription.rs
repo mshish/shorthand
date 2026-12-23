@@ -43,7 +43,7 @@ pub mod policy;
 // Shorthand: the microphone and system-audio lanes.
 mod dual_lane;
 pub use dual_lane::{
-    cancel_active_streams, has_dual_speaker_output, stop_idle_watchers, transcription_managers,
+    cancel_active_streams, stop_idle_watchers, transcription_managers,
     transcription_models_are_coherent, ActiveStreamManagers, FinalizedStreamResult, StreamSource,
     StreamTranscriptMerger, SystemAudioTranscription,
 };
@@ -882,11 +882,8 @@ impl TranscriptionManager {
 
         // Wait for any in-progress model load to finish (start_stream races the
         // background load kicked off when recording starts).
-        {
-            let mut is_loading = self.is_loading.lock().unwrap();
-            while *is_loading {
-                is_loading = self.loading_condvar.wait(is_loading).unwrap();
-            }
+        if !wait_for_model_load(&self.is_loading, &self.loading_condvar, &cancelled) {
+            return;
         }
 
         let model_id = self.get_current_model().unwrap_or_default();
@@ -1045,7 +1042,14 @@ impl TranscriptionManager {
     /// chunk already decoding finishes; audio queued behind it is dropped.
     pub fn cancel_stream(&self) {
         if let Some(route) = self.router.take() {
-            route.cancelled.store(true, Ordering::Release);
+            {
+                // Under the lock the worker waits on, so it can't miss this.
+                let _loading = self.is_loading.lock().unwrap_or_else(|e| e.into_inner());
+                route.cancelled.store(true, Ordering::Release);
+            }
+            // A worker still waiting for the model holds the lane, so the next
+            // recording would start with no live text until the load ends.
+            self.loading_condvar.notify_all();
             let _ = route.tx.send(StreamCmd::Cancel);
         }
         self.stream_active.store(false, Ordering::Release);
@@ -1982,6 +1986,15 @@ fn cpp_translation_task(
     }
 }
 
+/// Waits out any model load. `false`: the stream was cancelled meanwhile.
+fn wait_for_model_load(is_loading: &Mutex<bool>, loaded: &Condvar, cancelled: &AtomicBool) -> bool {
+    let mut loading = is_loading.lock().unwrap();
+    while *loading && !cancelled.load(Ordering::Acquire) {
+        loading = loaded.wait(loading).unwrap();
+    }
+    !cancelled.load(Ordering::Acquire)
+}
+
 /// Drain a stream command channel, ignoring fed audio, until the caller
 /// finalizes or cancels. Used when streaming can't actually run (model not
 /// loaded / not streaming-capable) so the finalize handshake still completes
@@ -2202,6 +2215,32 @@ mod tests {
 
     fn languages(codes: &[&str]) -> Vec<String> {
         codes.iter().map(|code| (*code).to_string()).collect()
+    }
+
+    #[test]
+    fn a_cancelled_stream_does_not_wait_out_the_model_load() {
+        let is_loading = Arc::new(Mutex::new(true));
+        let loaded = Arc::new(Condvar::new());
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let (done_tx, done_rx) = mpsc::channel();
+        {
+            let (is_loading, loaded, cancelled) =
+                (is_loading.clone(), loaded.clone(), cancelled.clone());
+            thread::spawn(move || {
+                let _ = done_tx.send(wait_for_model_load(&is_loading, &loaded, &cancelled));
+            });
+        }
+        thread::sleep(Duration::from_millis(50));
+        {
+            let _loading = is_loading.lock().unwrap();
+            cancelled.store(true, Ordering::Release);
+        }
+        loaded.notify_all();
+        assert_eq!(done_rx.recv_timeout(Duration::from_secs(5)), Ok(false));
+
+        cancelled.store(false, Ordering::Release);
+        *is_loading.lock().unwrap() = false;
+        assert!(wait_for_model_load(&is_loading, &loaded, &cancelled));
     }
 
     #[test]
