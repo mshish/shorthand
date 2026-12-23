@@ -33,7 +33,8 @@ use crate::audio_toolkit::{
 
 enum Cmd {
     Start(VadPolicy),
-    Stop(mpsc::Sender<Vec<f32>>),
+    /// Replies with how many 16 kHz samples the session produced.
+    Stop(mpsc::Sender<usize>),
     Shutdown,
 }
 
@@ -161,13 +162,15 @@ enum ChunkDisposition {
 }
 
 /// Resamples loopback audio to 16 kHz detector-sized frames, filters them
-/// through the lane's VAD policy, and keeps what passes for the recording.
+/// through the lane's VAD policy, and passes what is left to the live callback.
+/// Only counts it: nothing reads this lane's audio afterwards, and keeping it
+/// took over 200 MB an hour.
 struct LaneProcessor {
     vad: Option<LaneVad>,
     on_audio: AudioFrameCallback,
     frame_resampler: FrameResampler,
     vad_policy: VadPolicy,
-    processed_samples: Vec<f32>,
+    processed_samples: usize,
 }
 
 impl LaneProcessor {
@@ -189,13 +192,13 @@ impl LaneProcessor {
                 frame_duration,
             ),
             vad_policy: VadPolicy::Offline,
-            processed_samples: Vec::new(),
+            processed_samples: 0,
         }
     }
 
     fn begin_recording(&mut self, policy: VadPolicy) {
         self.vad_policy = policy;
-        self.processed_samples.clear();
+        self.processed_samples = 0;
         self.frame_resampler.reset();
         if policy != VadPolicy::Disabled {
             if let Some(vad) = &mut self.vad {
@@ -216,25 +219,25 @@ impl LaneProcessor {
             .push(raw, |frame| handle_frame(frame, policy, vad, on_audio, out));
     }
 
-    fn finish_recording(&mut self) -> Vec<f32> {
+    fn finish_recording(&mut self) -> usize {
         let policy = self.vad_policy;
         let (vad, on_audio, out) = (&mut self.vad, &self.on_audio, &mut self.processed_samples);
         self.frame_resampler
             .finish(|frame| handle_frame(frame, policy, vad, on_audio, out));
-        std::mem::take(&mut self.processed_samples)
+        self.processed_samples
     }
 }
 
-/// Route one 16 kHz frame through VAD to the recording and the live callback.
+/// Route one 16 kHz frame through VAD to the live callback, counting it.
 fn handle_frame(
     samples: &[f32],
     vad_policy: VadPolicy,
     vad: &mut Option<LaneVad>,
     on_audio: &AudioFrameCallback,
-    out: &mut Vec<f32>,
+    out: &mut usize,
 ) {
     let mut emit = |buf: &[f32]| {
-        out.extend_from_slice(buf);
+        *out += buf.len();
         on_audio(buf);
     };
     match (vad_policy, vad) {
@@ -379,9 +382,9 @@ impl SystemAudioLane {
         }
     }
 
-    /// Ends the session and returns its 16 kHz audio. Empty if the lane
-    /// failed or timed out; the lane is then flagged for a rebuild.
-    pub fn stop(&self) -> Vec<f32> {
+    /// Ends the session and returns how many 16 kHz samples it produced. Zero
+    /// if the lane failed or timed out; the lane is then flagged for a rebuild.
+    pub fn stop(&self) -> usize {
         // SeqCst pairs with the loopback callback's `callback_busy` store:
         // once the pump sees no callback in flight, every later callback sees
         // this session as stopped.
@@ -391,7 +394,7 @@ impl SystemAudioLane {
         if let Err(e) = self.cmd_tx.send(Cmd::Stop(reply_tx)) {
             log::warn!("Failed to stop system-audio consumer: {e}");
             self.error.store(true, Ordering::Release);
-            return Vec::new();
+            return 0;
         }
         if let Err(e) = self.pump_tx.send(LoopbackPumpCmd::EndSession) {
             log::warn!("Failed to end loopback pump session: {e}");
@@ -402,7 +405,7 @@ impl SystemAudioLane {
             Err(e) => {
                 log::warn!("Timed out waiting for system-audio consumer stop: {e}");
                 self.error.store(true, Ordering::Release);
-                Vec::new()
+                0
             }
         };
         // The loopback error callback only sets the flag; report it here.
@@ -907,6 +910,7 @@ fn run_loopback_pump(
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     let now = Instant::now();
+                    next_tick = resume_ticking(next_tick, now);
                     while now >= next_tick {
                         if sample_tx
                             .send(AudioChunk::Samples(vec![0.0; silence_len]))
@@ -924,6 +928,20 @@ fn run_loopback_pump(
                 }
             }
         }
+    }
+}
+
+/// The pump runs a few milliseconds late at worst. Further behind than this,
+/// the computer was asleep.
+const LONGEST_PUMP_DELAY: Duration = Duration::from_secs(1);
+
+/// Where pacing carries on. A gap from sleep is skipped, not filled: silence
+/// for a night with the lid shut is gigabytes, queued all at once.
+fn resume_ticking(next_tick: Instant, now: Instant) -> Instant {
+    if now.saturating_duration_since(next_tick) > LONGEST_PUMP_DELAY {
+        now
+    } else {
+        next_tick
     }
 }
 

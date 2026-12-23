@@ -41,7 +41,8 @@ struct PendingSystemAudioCapture {
 /// Persistence continues to use `microphone` only.
 pub struct RecordedAudio {
     pub microphone: Vec<f32>,
-    pub system: Vec<f32>,
+    /// How many samples; the audio itself only ever went to the live decode.
+    pub system: usize,
 }
 
 fn set_mute(mute: bool) {

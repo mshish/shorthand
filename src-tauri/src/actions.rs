@@ -1099,8 +1099,10 @@ impl ShortcutAction for TranscribeAction {
 
             let stop_recording_time = Instant::now();
             if let Some(recorded_audio) = rm.stop_recording(&binding_id, cancel_generation) {
-                let system_samples = recorded_audio.system.len();
-                let samples = recorded_audio.microphone;
+                let system_samples = recorded_audio.system;
+                // Shared with the WAV save: a second copy of a long meeting is
+                // hundreds of megabytes.
+                let samples = Arc::new(recorded_audio.microphone);
                 // Read now: by the time transcribing ends, another take may
                 // have replaced it.
                 let input_silent = rm.last_input_silent();
@@ -1108,7 +1110,7 @@ impl ShortcutAction for TranscribeAction {
                     "Recording stopped and samples retrieved in {:?}, mic samples: {}, system samples: {}",
                     stop_recording_time.elapsed(),
                     samples.len(),
-                    recorded_audio.system.len()
+                    system_samples
                 );
 
                 if rm.was_cancelled_since(cancel_generation) {
@@ -1161,7 +1163,7 @@ impl ShortcutAction for TranscribeAction {
                     let wav_handle = if save_recordings && sample_count > 0 {
                         let wav_path = hm.recordings_dir().join(&file_name);
                         let wav_path_for_verify = wav_path.clone();
-                        let samples_for_wav = samples.clone();
+                        let samples_for_wav = Arc::clone(&samples);
                         Some((
                             tauri::async_runtime::spawn_blocking(move || {
                                 crate::audio_toolkit::save_wav_file(&wav_path, &samples_for_wav)
@@ -1224,7 +1226,7 @@ impl ShortcutAction for TranscribeAction {
                         // is upstream's batch run of the whole recording.
                         Ok(_) if samples.is_empty() => Ok((String::new(), None, None)),
                         Ok(_) => tm
-                            .transcribe_recording(samples)
+                            .transcribe_recording(Arc::unwrap_or_clone(samples))
                             .map(|Transcription { text, language }| (text, language, None)),
                         Err(err) => Err(err),
                     }
@@ -1308,6 +1310,9 @@ impl ShortcutAction for TranscribeAction {
                             }
                             Ok(Err(e)) => {
                                 error!("Failed to save WAV file: {}", e);
+                                // Out of disk space partway leaves a piece of
+                                // the file that no history row points to.
+                                let _ = std::fs::remove_file(&wav_path_for_verify);
                                 false
                             }
                             Err(e) => {

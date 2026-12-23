@@ -1,19 +1,42 @@
 //! The system-audio (loopback) lane, apart from the microphone recorder.
 
 use super::{
-    downmix_loopback, loopback_error_callback, run_loopback_pump, run_system_consumer,
-    spawn_lane_threads, AudioChunk, Cmd, LaneProcessor, LoopbackCallback, LoopbackChunk,
-    LoopbackPumpCmd, SystemAudioLane, SystemAudioSession, VadPolicy, SYSTEM_STOP_DRAIN_TIMEOUT,
+    downmix_loopback, loopback_error_callback, resume_ticking, run_loopback_pump,
+    run_system_consumer, spawn_lane_threads, AudioChunk, Cmd, LaneProcessor, LoopbackCallback,
+    LoopbackChunk, LoopbackPumpCmd, SystemAudioLane, SystemAudioSession, VadPolicy,
+    SYSTEM_STOP_DRAIN_TIMEOUT,
 };
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
-    mpsc, Arc,
+    mpsc, Arc, Mutex,
 };
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn system_processor(sample_rate: u32) -> LaneProcessor {
     LaneProcessor::new(sample_rate, None, Arc::new(|_: &[f32]| {}))
+}
+
+/// What a lane sent to the live callback, which is all that is kept of it.
+#[derive(Clone, Default)]
+struct Heard(Arc<Mutex<Vec<f32>>>);
+
+impl Heard {
+    fn processor(&self, sample_rate: u32) -> LaneProcessor {
+        let heard = self.clone();
+        LaneProcessor::new(
+            sample_rate,
+            None,
+            Arc::new(move |samples: &[f32]| heard.0.lock().unwrap().extend_from_slice(samples)),
+        )
+    }
+
+    /// The session just stopped, checked against the count its stop returned.
+    fn take(&self, samples: usize) -> Vec<f32> {
+        let heard = std::mem::take(&mut *self.0.lock().unwrap());
+        assert_eq!(heard.len(), samples, "the lane miscounted its audio");
+        heard
+    }
 }
 
 fn contains(samples: &[f32], value: f32) -> bool {
@@ -44,6 +67,7 @@ struct LoopbackHarness {
     cmd_tx: mpsc::Sender<Cmd>,
     pump_tx: mpsc::Sender<LoopbackPumpCmd>,
     session: Arc<SystemAudioSession>,
+    heard: Heard,
     consumer_done: mpsc::Receiver<()>,
     pump_done: mpsc::Receiver<()>,
 }
@@ -57,8 +81,10 @@ impl LoopbackHarness {
         let (pump_tx, pump_rx) = mpsc::channel();
         let session = Arc::new(SystemAudioSession::default());
         let (consumer_done_tx, consumer_done) = mpsc::channel();
+        let heard = Heard::default();
+        let processor = heard.processor(16_000);
         let consumer = thread::spawn(move || {
-            run_system_consumer(system_processor(16_000), sample_rx, cmd_rx);
+            run_system_consumer(processor, sample_rx, cmd_rx);
             let _ = consumer_done_tx.send(());
         });
         let pump_session = Arc::clone(&session);
@@ -74,6 +100,7 @@ impl LoopbackHarness {
             cmd_tx,
             pump_tx,
             session,
+            heard,
             consumer_done,
             pump_done,
         }
@@ -142,9 +169,10 @@ impl LoopbackHarness {
         self.pump_tx
             .send(LoopbackPumpCmd::EndSession)
             .expect("pump end session");
-        reply_rx
+        let samples = reply_rx
             .recv_timeout(Duration::from_secs(1))
-            .expect("stop must not hang")
+            .expect("stop must not hang");
+        self.heard.take(samples)
     }
 
     fn shutdown(self) {
@@ -166,6 +194,16 @@ impl LoopbackHarness {
             .recv_timeout(Duration::from_secs(1))
             .expect("pump shutdown must not hang");
     }
+}
+
+#[test]
+fn time_asleep_is_skipped_and_an_ordinary_delay_is_made_up() {
+    let tick = Instant::now();
+    let late = tick + Duration::from_millis(40);
+    assert_eq!(resume_ticking(tick, late), tick);
+    assert_eq!(resume_ticking(late, tick), late);
+    let morning = tick + Duration::from_secs(8 * 3600);
+    assert_eq!(resume_ticking(tick, morning), morning);
 }
 
 #[test]
@@ -343,7 +381,7 @@ fn lane_stop_completes_while_loopback_packets_continue() {
 
     // Let the producer get packets through the pump before stopping.
     thread::sleep(Duration::from_millis(50));
-    let recorded = lane.stop();
+    let recorded = harness.heard.take(lane.stop());
     assert!(contains(&recorded, 0.25), "the lane lost its audio");
     assert!(!lane.needs_reopen(), "a clean stop flagged the lane");
     producing.store(false, Ordering::Release);
@@ -419,7 +457,7 @@ fn a_dead_lane_records_nothing_and_asks_for_a_rebuild() {
         lane.needs_reopen(),
         "the dead lane must be rebuilt before the next recording"
     );
-    assert!(lane.stop().is_empty());
+    assert_eq!(lane.stop(), 0);
     assert!(
         !lane.session.active.load(Ordering::SeqCst),
         "stop left the system-audio session active"
@@ -571,8 +609,10 @@ fn stop_waits_for_a_loopback_callback_still_in_flight() {
 fn late_end_marker_from_a_timed_out_stop_does_not_cut_the_next_recording() {
     let (sample_tx, sample_rx) = mpsc::channel();
     let (cmd_tx, cmd_rx) = mpsc::channel();
+    let heard = Heard::default();
+    let processor = heard.processor(16_000);
     let consumer = thread::spawn(move || {
-        run_system_consumer(system_processor(16_000), sample_rx, cmd_rx);
+        run_system_consumer(processor, sample_rx, cmd_rx);
     });
     let start = || {
         cmd_tx
@@ -583,9 +623,10 @@ fn late_end_marker_from_a_timed_out_stop_does_not_cut_the_next_recording() {
     start();
     let (first_tx, first_rx) = mpsc::channel();
     cmd_tx.send(Cmd::Stop(first_tx)).expect("first stop");
-    first_rx
+    let first = first_rx
         .recv_timeout(SYSTEM_STOP_DRAIN_TIMEOUT + Duration::from_secs(1))
         .expect("a timed-out stop still replies");
+    heard.take(first);
 
     // The second recording is stopped before the first session's late tail
     // and marker arrive, followed by its own audio and marker.
@@ -608,6 +649,7 @@ fn late_end_marker_from_a_timed_out_stop_does_not_cut_the_next_recording() {
     let second = second_rx
         .recv_timeout(Duration::from_secs(1))
         .expect("second stop replies");
+    let second = heard.take(second);
     assert!(
         contains(&second, 0.25),
         "the late marker ended the second recording's drain"
