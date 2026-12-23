@@ -119,6 +119,14 @@ fn request_continue(now: Instant) {
         .unwrap_or_else(PoisonError::into_inner) = Some(now);
 }
 
+/// Forgets a request whose meeting didn't start (the last one was still being
+/// finished, say), so the next ordinary meeting gets notes of its own.
+pub fn withdraw_continue_request() {
+    *CONTINUE_REQUESTED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = None;
+}
+
 /// Whether the meeting starting now was started by the shortcut to continue.
 pub fn take_continue_request(now: Instant) -> bool {
     let requested = CONTINUE_REQUESTED
@@ -210,6 +218,24 @@ pub fn write_json<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
+    /// Each shortcut backend keeps its own list of what to register. One that
+    /// forgets this shortcut takes the combo from every other app and, with
+    /// Obsidian as the target, starts a meeting.
+    #[test]
+    fn every_shortcut_backend_leaves_it_out_for_obsidian() {
+        for (file, source) in [
+            ("tauri_impl.rs", include_str!("../shortcut/tauri_impl.rs")),
+            ("handy_keys.rs", include_str!("../shortcut/handy_keys.rs")),
+            ("mod.rs", include_str!("../shortcut/mod.rs")),
+            ("secure_input.rs", include_str!("../secure_input.rs")),
+        ] {
+            assert!(
+                source.contains("continue_notes::continue_binding_active("),
+                "{file} registers the continue shortcut whatever the notes target is"
+            );
+        }
+    }
+
     #[test]
     fn the_started_meeting_takes_the_request_once_and_a_stale_one_is_dropped() {
         let t0 = Instant::now();
@@ -223,6 +249,10 @@ mod tests {
         assert!(!take_continue_request(
             t0 + CONTINUE_REQUEST_TTL + Duration::from_secs(1)
         ));
+        assert!(!take_continue_request(t0 + Duration::from_secs(1)));
+        // Nor must one that was refused, however soon after.
+        request_continue(t0);
+        withdraw_continue_request();
         assert!(!take_continue_request(t0 + Duration::from_secs(1)));
     }
 

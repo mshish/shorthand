@@ -21,6 +21,7 @@ use chrono::{Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use super::GoogleDocsLayout;
 
@@ -119,13 +120,35 @@ pub fn state_path(app_data_dir: &Path) -> PathBuf {
     app_data_dir.join(FILE_NAME)
 }
 
+/// Held while the file changes, so a late rename can't put back what it read
+/// before the next meeting saved itself.
+static WRITING: Mutex<()> = Mutex::new(());
+
 /// A missing or unreadable file is no state: the worst case is one new doc.
 pub fn read(path: &Path) -> RolloverState {
     crate::shorthand::continue_notes::read_json(path).unwrap_or_default()
 }
 
 pub fn write(path: &Path, state: &RolloverState) -> std::io::Result<()> {
+    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
     crate::shorthand::continue_notes::write_json(path, state)
+}
+
+/// Saves a meeting's own doc under its new name. The name arrives after the
+/// meeting ends, when the next one may already have saved itself as the last,
+/// so only the name changes and only while this is still the last doc.
+pub fn rename_last(path: &Path, document_id: &str, name: &str) -> std::io::Result<()> {
+    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut state = read(path);
+    let Some(last) = state
+        .last
+        .as_mut()
+        .filter(|last| last.document_id == document_id)
+    else {
+        return Ok(());
+    };
+    last.name = Some(name.to_string());
+    crate::shorthand::continue_notes::write_json(path, &state)
 }
 
 /// Where the next meeting's notes go, decided before anything is created.
@@ -194,6 +217,35 @@ mod tests {
 
     fn date(y: i32, m: u32, d: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    #[test]
+    fn a_late_rename_of_the_previous_meeting_leaves_the_newer_one_as_the_last() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = state_path(dir.path());
+        let start = |title: &str, id: &str| {
+            let mut state = read(&path);
+            state.last_meeting = Some(LastMeeting {
+                title: title.into(),
+                own_document: true,
+            });
+            state.last = Some(KnownDoc {
+                document_id: id.into(),
+                name: Some(title.into()),
+            });
+            write(&path, &state).unwrap();
+        };
+        start("Meeting A", "doc-a");
+        rename_last(&path, "doc-a", "2026-12-23 - Budget").unwrap();
+        assert_eq!(
+            read(&path).last.unwrap().name.as_deref(),
+            Some("2026-12-23 - Budget")
+        );
+
+        start("Meeting B", "doc-b");
+        let with_b = read(&path);
+        rename_last(&path, "doc-a", "2026-12-23 - Budget again").unwrap();
+        assert_eq!(read(&path), with_b);
     }
 
     #[test]

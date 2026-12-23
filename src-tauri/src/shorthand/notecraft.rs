@@ -181,18 +181,23 @@ fn candidate_dirs() -> Vec<PathBuf> {
 }
 
 /// Called right after a capture starts, beside the Google Docs runner's
-/// hook. `published` is whether that capture reaches follow-stream
-/// followers; without it there's nothing for core to follow.
-pub fn on_capture_begin(app: &AppHandle, published: bool) {
+/// hook. `session` is its follow-stream session; without one there's nothing
+/// for core to follow. `published` is whether it was meant to have one.
+pub fn on_capture_begin(app: &AppHandle, session: Option<u64>, published: bool) {
     let mode = crate::shorthand::mode::active(app);
-    if !published || !matches!(mode, Mode::Meeting | Mode::AssistedNotes) {
+    if !matches!(mode, Mode::Meeting | Mode::AssistedNotes) {
         return;
     }
     if crate::settings::get_settings(app).notes_target != NotesTarget::NoteCraft {
         return;
     }
+    let Some(session) = session else {
+        let message = google_runner::unpublished_reason(mode, published);
+        log::warn!("NoteCraft notes: {message}");
+        return google_runner::raise_notes_failed(app, &message);
+    };
     let app = app.clone();
-    std::thread::spawn(move || run_meeting(&app, mode));
+    std::thread::spawn(move || run_meeting(&app, mode, session));
 }
 
 struct CaptureOptions<'a> {
@@ -273,11 +278,13 @@ pub fn has_last_meeting(app: &AppHandle) -> bool {
         .is_some()
 }
 
-fn run_meeting(app: &AppHandle, mode: Mode) {
+fn run_meeting(app: &AppHandle, mode: Mode, session: u64) {
     let started = chrono::Local::now();
+    let run = google_runner::NotesRun::begin(app, session);
     log::info!("NoteCraft notes: starting for a {mode:?} recording");
     let fail = |title: String, message: String| {
         log::warn!("NoteCraft notes for {title}: {message}");
+        run.report_failure(&message);
         set_last_run(app, LastRun::Failed { title, message });
     };
     let fallback_title = format!(
@@ -378,6 +385,9 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
         .notecraft
         .weekly_sections
         .then(|| crate::shorthand::google::rollover::week_tab_title(started.date_naive()));
+    if !run.still_recording() {
+        return fail(title, google_runner::ENDED_TOO_SOON.into());
+    }
     let child = engine
         .command()
         .args(capture_args(&CaptureOptions {

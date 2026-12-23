@@ -2142,7 +2142,12 @@ export type NoticeCode = "TranscriptionFailed" | "PasteFailed" | "PasteBlockedEl
 /**
  * Fork: a Meeting's transcript came out without all of the others' side.
  */
-"OthersWordsMissing"
+"OthersWordsMissing" | 
+/**
+ * Fork: a meeting's notes stopped or never started
+ * (`shorthand::google::runner`, `shorthand::notecraft`).
+ */
+"NotesFailed"
 export type NoticeLevel = 
 /**
  * Nothing came out, or Handy can't do its job.
@@ -2155,9 +2160,10 @@ export type NoticeLevel =
 /**
  * Each source has one slot in the store. Only dictation notices use the
  * overlay: a file job finishes while the user is doing something else, and
- * `Model` is a switch the user made in Settings or the tray.
+ * `Model` is a switch the user made in Settings or the tray. `Notes` is the
+ * fork's: a meeting's notes, written by a program that outlasts the capture.
  */
-export type NoticeSource = "dictation" | "file" | "model"
+export type NoticeSource = "dictation" | "file" | "model" | "notes"
 export type NoticesChanged = { 
 /**
  * Every active notice, newest first.

@@ -27,13 +27,15 @@ pub enum NoticeLevel {
 
 /// Each source has one slot in the store. Only dictation notices use the
 /// overlay: a file job finishes while the user is doing something else, and
-/// `Model` is a switch the user made in Settings or the tray.
+/// `Model` is a switch the user made in Settings or the tray. `Notes` is the
+/// fork's: a meeting's notes, written by a program that outlasts the capture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "lowercase")]
 pub enum NoticeSource {
     Dictation,
     File,
     Model,
+    Notes,
 }
 
 /// The frontend maps each code to its text in `src/lib/notices.ts`.
@@ -64,6 +66,9 @@ pub enum NoticeCode {
     OwnWordsMissing,
     /// Fork: a Meeting's transcript came out without all of the others' side.
     OthersWordsMissing,
+    /// Fork: a meeting's notes stopped or never started
+    /// (`shorthand::google::runner`, `shorthand::notecraft`).
+    NotesFailed,
 }
 
 impl NoticeCode {
@@ -80,7 +85,8 @@ impl NoticeCode {
             | Self::NoModelSelected
             | Self::FileTranscriptionFailed
             | Self::RetryTranscriptionFailed
-            | Self::LiveTypeNeedsStreaming => NoticeLevel::Error,
+            | Self::LiveTypeNeedsStreaming
+            | Self::NotesFailed => NoticeLevel::Error,
             Self::PostProcessFailed
             | Self::FilePostProcessFailed
             | Self::AlreadyTakingNotes
@@ -109,6 +115,7 @@ impl NoticeCode {
             Self::AlreadyTakingNotes => &strings.already_taking_notes_title,
             Self::OwnWordsMissing => &strings.own_words_missing_title,
             Self::OthersWordsMissing => &strings.others_words_missing_title,
+            Self::NotesFailed => &strings.notes_failed_title,
         }
     }
 }

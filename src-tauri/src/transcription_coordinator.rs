@@ -1444,6 +1444,8 @@ fn run_effect(app: &AppHandle, state: &mut CoordinatorState, effect: Effect) {
             }
             if started {
                 emit_recording_phase(app, RecordingPhase::Started);
+            } else {
+                crate::shorthand::continue_notes::withdraw_continue_request();
             }
             publish_capture_state(app, state);
         }
@@ -1496,9 +1498,11 @@ fn run_explicit_outcome(
         ExplicitOutcome::Effect(effect) => run_effect(app, state, effect),
         ExplicitOutcome::NoOp => {
             debug!("{op:?} '{binding_id}': already in the requested state");
+            crate::shorthand::continue_notes::withdraw_continue_request();
         }
         ExplicitOutcome::Refuse(reason) => {
             warn!("{op:?} '{binding_id}' refused: {reason:?}");
+            crate::shorthand::continue_notes::withdraw_continue_request();
             let mode = mode::mode_for_binding(binding_id);
             if let Some(hub) = crate::follow_stream::hub(app) {
                 hub.refused(mode.into(), reason.into());

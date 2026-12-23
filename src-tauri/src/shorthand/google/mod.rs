@@ -35,6 +35,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_opener::OpenerExt;
 
@@ -317,7 +318,7 @@ async fn sign_in(app: &AppHandle, purpose: SignInFor) -> Result<(), String> {
     };
     set_sign_in_abort(None);
 
-    let http = reqwest::Client::new();
+    let http = http_client()?;
     let pair = oauth::ClientCredentials {
         client_id: &client.id,
         client_secret: &client.secret,
@@ -399,6 +400,21 @@ async fn sign_in(app: &AppHandle, purpose: SignInFor) -> Result<(), String> {
     Ok(())
 }
 
+/// Past this Google is not going to answer. Meetings wait on these calls
+/// before their notes start, and reqwest's own default is to wait for ever.
+const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
+
+pub(crate) fn http_client() -> Result<reqwest::Client, String> {
+    http_client_with_timeout(HTTP_TIMEOUT)
+}
+
+fn http_client_with_timeout(timeout: Duration) -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(timeout)
+        .build()
+        .map_err(|e| format!("Couldn't set up the connection to Google: {e}"))
+}
+
 /// Makes the meeting notes folder with the Google account already signed
 /// in, so choosing "a doc per meeting" after connecting a doc needs no
 /// second trip to the browser. `Ok(false)` when there is no account to use.
@@ -411,7 +427,7 @@ async fn add_folder_to_connection(app: &AppHandle) -> Result<bool, String> {
     if saved.folder_id.is_some() {
         return Ok(true);
     }
-    let http = reqwest::Client::new();
+    let http = http_client()?;
     let pair = oauth::ClientCredentials {
         client_id: &saved.client_id,
         client_secret: &saved.client_secret,
@@ -779,6 +795,20 @@ pub fn clear_google_oauth_client_secret(app: AppHandle) -> Result<GoogleDocsStat
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_google_server_that_never_answers_is_given_up_on() {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let http = http_client_with_timeout(Duration::from_millis(200)).unwrap();
+        let answer = tokio::time::timeout(Duration::from_secs(5), http.get(url).send())
+            .await
+            .expect("still waiting for a server that never answers");
+        assert!(answer.unwrap_err().is_timeout());
+        assert!(http_client().is_ok());
+    }
 
     #[test]
     fn notes_target_defaults_to_obsidian_and_serializes_snake_case() {

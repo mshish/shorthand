@@ -47,6 +47,11 @@ pub fn init_shortcuts(app: &AppHandle) {
         {
             continue;
         }
+        if id == crate::shorthand::continue_notes::CONTINUE_BINDING_ID
+            && !crate::shorthand::continue_notes::continue_binding_active(&user_settings)
+        {
+            continue;
+        }
         let binding = user_settings
             .bindings
             .get(&id)
