@@ -1986,10 +1986,6 @@ fn cpp_translation_task(
     }
 }
 
-/// Drain a stream command channel, ignoring fed audio, until the caller
-/// finalizes or cancels. Used when streaming can't actually run (model not
-/// loaded / not streaming-capable) so the finalize handshake still completes
-/// and the caller falls back to batch transcription.
 /// Waits out any model load. `false`: the stream was cancelled meanwhile.
 fn wait_for_model_load(is_loading: &Mutex<bool>, loaded: &Condvar, cancelled: &AtomicBool) -> bool {
     let mut loading = is_loading.lock().unwrap();
@@ -1999,6 +1995,10 @@ fn wait_for_model_load(is_loading: &Mutex<bool>, loaded: &Condvar, cancelled: &A
     !cancelled.load(Ordering::Acquire)
 }
 
+/// Drain a stream command channel, ignoring fed audio, until the caller
+/// finalizes or cancels. Used when streaming can't actually run (model not
+/// loaded / not streaming-capable) so the finalize handshake still completes
+/// and the caller falls back to batch transcription.
 fn drain_until_finalize(rx: mpsc::Receiver<StreamCmd>) {
     while let Ok(cmd) = rx.recv() {
         match cmd {

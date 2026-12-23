@@ -197,8 +197,12 @@ const settingUpdaters: {
         ? "default"
         : (value as string),
     );
-    // Refused while recording: put the previous choice back on screen.
-    if (result.status === "error") throw new Error(result.error);
+    if (result.status === "error") {
+      // Refused while recording, or it wouldn't open: say so, and put the
+      // previous choice back on screen.
+      notify({ title: result.error });
+      throw new Error(result.error);
+    }
   },
   selected_channel: async (value) => {
     const result = await commands.setSelectedChannel(

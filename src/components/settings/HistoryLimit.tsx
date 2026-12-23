@@ -45,7 +45,10 @@ export const HistoryLimit: React.FC<HistoryLimitProps> = ({
           max="1000"
           value={draft ?? historyLimit}
           onChange={(event) => setDraft(event.target.value)}
-          onBlur={save}
+          onBlur={() => {
+            // Going to another window blurs the field too, mid-number.
+            if (document.hasFocus()) save();
+          }}
           onKeyDown={(event) => {
             if (event.key === "Enter") save();
             if (event.key === "Escape") setDraft(null);

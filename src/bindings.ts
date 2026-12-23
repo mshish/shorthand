@@ -2133,7 +2133,16 @@ export type NoticeCode = "TranscriptionFailed" | "PasteFailed" | "PasteBlockedEl
  * Fork: the continue-notes shortcut was pressed while a capture runs,
  * so it started nothing (`shorthand::google::rollover`).
  */
-"AlreadyTakingNotes"
+"AlreadyTakingNotes" | 
+/**
+ * Fork: a Meeting's transcript came out without all of the microphone's
+ * side.
+ */
+"OwnWordsMissing" | 
+/**
+ * Fork: a Meeting's transcript came out without all of the others' side.
+ */
+"OthersWordsMissing"
 export type NoticeLevel = 
 /**
  * Nothing came out, or Handy can't do its job.

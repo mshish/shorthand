@@ -650,6 +650,7 @@ pub async fn set_selected_microphone(app: AppHandle, device_name: String) -> Res
     }
 
     let mut settings = get_settings(&app);
+    let previous = settings.selected_microphone.clone();
     settings.selected_microphone = if device_name == "default" {
         None
     } else {
@@ -660,10 +661,19 @@ pub async fn set_selected_microphone(app: AppHandle, device_name: String) -> Res
     // Update the audio manager to use the new device. update_selected_device
     // can restart the cpal stream (blocking CoreAudio) — run it on a blocking
     // thread, not inline on the webview/main run loop.
-    tokio::task::spawn_blocking(move || rm.update_selected_device())
+    let updated = tokio::task::spawn_blocking(move || rm.update_selected_device())
         .await
-        .map_err(|e| format!("audio task join failed: {}", e))?
-        .map_err(|e| format!("Failed to update selected device: {}", e))
+        .map_err(|e| format!("audio task join failed: {}", e))?;
+    if updated.is_err() {
+        // The window goes back to showing the previous microphone, so the next
+        // recording has to use that one too.
+        let mut settings = get_settings(&app);
+        settings.selected_microphone = previous;
+        write_settings(&app, settings);
+        app.state::<Arc<AudioRecordingManager>>()
+            .invalidate_device_cache();
+    }
+    updated.map_err(|e| format!("Failed to update selected device: {}", e))
 }
 
 #[tauri::command]

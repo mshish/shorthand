@@ -68,6 +68,15 @@ const NOTICE_DISPLAY: Record<NoticeCode, NoticeDisplay> = {
     title: "errors.alreadyTakingNotesTitle",
     explanation: (t) => t("errors.alreadyTakingNotes"),
   },
+  // Fork: one side of a Meeting's transcript is cut short.
+  OwnWordsMissing: {
+    title: "errors.ownWordsMissingTitle",
+    explanation: (t) => t("errors.ownWordsMissing"),
+  },
+  OthersWordsMissing: {
+    title: "errors.othersWordsMissingTitle",
+    explanation: (t) => t("errors.othersWordsMissing"),
+  },
   FilePostProcessFailed: {
     title: "errors.filePostProcessFailedTitle",
     explanation: (t) => t("errors.filePostProcessFailed"),

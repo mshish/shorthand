@@ -1187,6 +1187,16 @@ impl ShortcutAction for TranscribeAction {
                         (Some(manager), Some(pending)) => manager.finish_finalize_stream(pending),
                         _ => Ok(None),
                     };
+                    // Which side of the transcript is cut short, if one is. The
+                    // paste raises it: a successful one clears what's there.
+                    let mut missing_words = (system_stream_result.is_err()
+                        || ah
+                            .state::<StreamTranscriptMerger>()
+                            .lost_system_text(&system_stream_result))
+                    .then_some(NoticeCode::OthersWordsMissing);
+                    if input_silent && samples.is_empty() {
+                        missing_words = Some(NoticeCode::MicrophoneSilent);
+                    }
                     let (mic_stream_result, system_stream) =
                         combine_finalize_results(mic_stream_result, system_stream_result);
                     let transcription_result = match mic_stream_result {
@@ -1209,24 +1219,19 @@ impl ShortcutAction for TranscribeAction {
                             .or_else(|err| {
                                 // The other side's transcript is finished and
                                 // has nothing to do with this failure, so keep
-                                // it and say the microphone's part is missing.
+                                // it, with whatever the live decode had of the
+                                // microphone's.
+                                let merger = ah.state::<StreamTranscriptMerger>();
+                                let mic_text = merger.mic_committed();
                                 if rm.was_cancelled_since(cancel_generation)
-                                    || !ah
-                                        .state::<StreamTranscriptMerger>()
-                                        .has_dual_speaker_output(system_stream.as_ref())
+                                    || (mic_text.trim().is_empty()
+                                        && !merger.has_dual_speaker_output(system_stream.as_ref()))
                                 {
                                     return Err(err);
                                 }
                                 error!("Microphone transcription failed: {err}");
-                                notices::raise_without_overlay(
-                                    &ah,
-                                    Notice::new(
-                                        NoticeCode::TranscriptionFailed,
-                                        NoticeSource::Dictation,
-                                    )
-                                    .with_detail(err.to_string()),
-                                );
-                                Ok((String::new(), None, None))
+                                missing_words = Some(NoticeCode::OwnWordsMissing);
+                                Ok((mic_text, None, None))
                             }),
                         Err(err) => Err(err),
                     }
@@ -1507,12 +1512,12 @@ impl ShortcutAction for TranscribeAction {
                                                         NoticeSource::Dictation,
                                                     );
                                                 }
-                                                let notice = post_process_failed.then(|| {
-                                                    Notice::new(
-                                                        NoticeCode::PostProcessFailed,
-                                                        NoticeSource::Dictation,
-                                                    )
-                                                });
+                                                let notice = missing_words
+                                                    .or(post_process_failed
+                                                        .then_some(NoticeCode::PostProcessFailed))
+                                                    .map(|code| {
+                                                        Notice::new(code, NoticeSource::Dictation)
+                                                    });
                                                 (TranscriptionOutcome::Typed, notice)
                                             }
                                             Ok(utils::PasteOutcome::Blocked) => (

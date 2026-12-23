@@ -119,6 +119,22 @@ impl StreamTranscriptMerger {
         }
     }
 
+    /// Whether the system lane stopped before the end with words already
+    /// committed: `Ok(None)` is what its finalize returns when its worker died
+    /// or saw only part of the audio.
+    pub fn lost_system_text(
+        &self,
+        finalized: &anyhow::Result<Option<FinalizedStreamResult>>,
+    ) -> bool {
+        matches!(finalized, Ok(None)) && self.has_dual_speaker_output(None)
+    }
+
+    /// What the live decode has of the microphone's side so far. Empty outside a
+    /// session with both lanes, which is the only kind that keeps a log.
+    pub fn mic_committed(&self) -> String {
+        self.state.lock().unwrap().mic_committed.clone()
+    }
+
     /// Render the ordered commit log. Mic-only runs deliberately return the
     /// primary manager's final text unchanged, preserving existing output bytes.
     pub fn render(
@@ -557,6 +573,33 @@ mod tests {
         assert_eq!(
             merger.render(&mic.filtered, Some(&mic), None, &settings, "You", "System"),
             "You: hello there\nSystem: two hours of the other side"
+        );
+    }
+
+    #[test]
+    fn a_lost_lane_is_told_apart_from_one_that_heard_nothing() {
+        let settings = AppSettings::default();
+        let merger = StreamTranscriptMerger::default();
+        merger.begin_session(true);
+        assert!(!merger.lost_system_text(&Ok(None)));
+        merger.observe_committed(StreamSource::System, "the other side");
+        assert!(merger.lost_system_text(&Ok(None)));
+        assert!(!merger.lost_system_text(&Ok(Some(finalized("the other side", &settings)))));
+    }
+
+    #[test]
+    fn a_failed_microphone_lane_keeps_the_words_it_had_live() {
+        let settings = AppSettings::default();
+        let system = finalized("ship it on friday", &settings);
+        let merger = StreamTranscriptMerger::default();
+        merger.begin_session(true);
+        merger.observe_committed(StreamSource::Mic, "when do we ship");
+        merger.observe_committed(StreamSource::System, "ship it on friday");
+
+        let mic_text = merger.mic_committed();
+        assert_eq!(
+            merger.render(&mic_text, None, Some(&system), &settings, "You", "System"),
+            "You: when do we ship\nSystem: ship it on friday"
         );
     }
 
