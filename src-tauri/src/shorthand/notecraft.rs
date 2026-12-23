@@ -182,8 +182,8 @@ fn candidate_dirs() -> Vec<PathBuf> {
 
 /// Called right after a capture starts, beside the Google Docs runner's
 /// hook. `session` is its follow-stream session; without one there's nothing
-/// for core to follow.
-pub fn on_capture_begin(app: &AppHandle, session: Option<u64>) {
+/// for core to follow. `published` is whether it was meant to have one.
+pub fn on_capture_begin(app: &AppHandle, session: Option<u64>, published: bool) {
     let mode = crate::shorthand::mode::active(app);
     if !matches!(mode, Mode::Meeting | Mode::AssistedNotes) {
         return;
@@ -192,7 +192,7 @@ pub fn on_capture_begin(app: &AppHandle, session: Option<u64>) {
         return;
     }
     let Some(session) = session else {
-        let message = google_runner::unpublished_reason(mode);
+        let message = google_runner::unpublished_reason(mode, published);
         log::warn!("NoteCraft notes: {message}");
         return google_runner::raise_notes_failed(app, &message);
     };

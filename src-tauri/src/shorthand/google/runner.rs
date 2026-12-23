@@ -467,15 +467,18 @@ pub(crate) fn failure_message(stderr_tail: &[String], code: Option<i32>) -> Stri
         })
 }
 
-/// Why a capture in `mode` gets no notes in `target`, when it should have some:
-/// core reads the recording as a follower, so the mode's live output being off
-/// means there is nothing for it to read.
-pub(crate) fn unpublished_reason(mode: Mode) -> String {
+/// Why a capture in `mode` gets no notes when it should have some. Core reads
+/// the recording as a follower, so it needs the mode's live output, and the
+/// app's own listener behind it, which `published` says was asked for.
+pub(crate) fn unpublished_reason(mode: Mode, published: bool) -> String {
+    if published {
+        return "Notes are written from the live transcript, which couldn't be shared with the note taker. Restart Shorthand and try again.".into();
+    }
     let mode = match mode {
         Mode::AssistedNotes => "Assisted notes",
         Mode::Meeting | Mode::Dictation => "Meeting",
     };
-    format!("Notes are written from the live transcript, which is off for {mode}. Turn on \"Follow live transcript output\" in Settings, Modes.")
+    format!("Notes are written from the live transcript, which is off for {mode}. In Settings, turn on \"Advanced settings\", then \"Follow live transcript output\" under Modes.")
 }
 
 /// A capture stopped or cancelled this soon was a slip or a second thought, so
@@ -491,7 +494,7 @@ pub(crate) struct NotesRun<'a> {
 
 impl<'a> NotesRun<'a> {
     pub(crate) fn begin(app: &'a AppHandle, session: u64) -> Self {
-        notices::clear_matching(app, NoticeSource::Model, Some(NoticeCode::NotesFailed));
+        notices::clear(app, NoticeSource::Notes);
         Self {
             app,
             session,
@@ -523,7 +526,7 @@ fn worth_a_notice(still_recording: bool, ran_for: Duration) -> bool {
 pub(crate) fn raise_notes_failed(app: &AppHandle, message: &str) {
     notices::raise_without_overlay(
         app,
-        Notice::new(NoticeCode::NotesFailed, NoticeSource::Model).with_detail(message.to_string()),
+        Notice::new(NoticeCode::NotesFailed, NoticeSource::Notes).with_detail(message.to_string()),
     );
 }
 
@@ -531,8 +534,9 @@ pub(crate) const ENDED_TOO_SOON: &str =
     "The recording ended before note-taking could start, so it has no notes.";
 
 /// Called right after a capture starts. `session` is its follow-stream
-/// session; without one there's nothing for core to follow.
-pub fn on_capture_begin(app: &AppHandle, session: Option<u64>) {
+/// session; without one there's nothing for core to follow. `published` is
+/// whether it was meant to have one.
+pub fn on_capture_begin(app: &AppHandle, session: Option<u64>, published: bool) {
     // Meetings and Assisted notes are the two notetaking modes; dictation
     // pastes into the focused window and has no notes.
     let mode = crate::shorthand::mode::active(app);
@@ -543,7 +547,7 @@ pub fn on_capture_begin(app: &AppHandle, session: Option<u64>) {
         return;
     }
     let Some(session) = session else {
-        let message = unpublished_reason(mode);
+        let message = unpublished_reason(mode, published);
         log::warn!("Google Docs notes: {message}");
         return raise_notes_failed(app, &message);
     };
@@ -944,10 +948,15 @@ mod tests {
 
     #[test]
     fn a_mode_with_no_live_output_says_which_setting_to_turn_on() {
-        assert!(unpublished_reason(Mode::Meeting).contains("off for Meeting."));
-        assert!(unpublished_reason(Mode::AssistedNotes).contains("off for Assisted notes."));
+        assert!(unpublished_reason(Mode::Meeting, false).contains("off for Meeting."));
+        assert!(unpublished_reason(Mode::AssistedNotes, false).contains("off for Assisted notes."));
         let strings = include_str!("../../../../src/shorthand/locales/en.json");
-        assert!(strings.contains("\"Follow live transcript output\""));
+        for named in ["Advanced settings", "Follow live transcript output"] {
+            assert!(unpublished_reason(Mode::Meeting, false).contains(&format!("\"{named}\"")));
+            assert!(strings.contains(&format!(": \"{named}\"")));
+        }
+        // The setting is on, so sending the user to it would be no help.
+        assert!(!unpublished_reason(Mode::Meeting, true).contains("Advanced"));
     }
 
     #[test]

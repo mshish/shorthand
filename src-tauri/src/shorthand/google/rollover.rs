@@ -21,6 +21,7 @@ use chrono::{Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use super::GoogleDocsLayout;
 
@@ -119,12 +120,17 @@ pub fn state_path(app_data_dir: &Path) -> PathBuf {
     app_data_dir.join(FILE_NAME)
 }
 
+/// Held while the file changes, so a late rename can't put back what it read
+/// before the next meeting saved itself.
+static WRITING: Mutex<()> = Mutex::new(());
+
 /// A missing or unreadable file is no state: the worst case is one new doc.
 pub fn read(path: &Path) -> RolloverState {
     crate::shorthand::continue_notes::read_json(path).unwrap_or_default()
 }
 
 pub fn write(path: &Path, state: &RolloverState) -> std::io::Result<()> {
+    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
     crate::shorthand::continue_notes::write_json(path, state)
 }
 
@@ -132,6 +138,7 @@ pub fn write(path: &Path, state: &RolloverState) -> std::io::Result<()> {
 /// meeting ends, when the next one may already have saved itself as the last,
 /// so only the name changes and only while this is still the last doc.
 pub fn rename_last(path: &Path, document_id: &str, name: &str) -> std::io::Result<()> {
+    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
     let mut state = read(path);
     let Some(last) = state
         .last
@@ -141,7 +148,7 @@ pub fn rename_last(path: &Path, document_id: &str, name: &str) -> std::io::Resul
         return Ok(());
     };
     last.name = Some(name.to_string());
-    write(path, &state)
+    crate::shorthand::continue_notes::write_json(path, &state)
 }
 
 /// Where the next meeting's notes go, decided before anything is created.

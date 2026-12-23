@@ -905,8 +905,16 @@ impl ShortcutAction for TranscribeAction {
                 } else {
                     None
                 };
-                crate::shorthand::google::runner::on_capture_begin(app, follow_stream_session);
-                crate::shorthand::notecraft::on_capture_begin(app, follow_stream_session);
+                crate::shorthand::google::runner::on_capture_begin(
+                    app,
+                    follow_stream_session,
+                    publication_enabled,
+                );
+                crate::shorthand::notecraft::on_capture_begin(
+                    app,
+                    follow_stream_session,
+                    publication_enabled,
+                );
                 let generation = readiness.generation();
                 let app_clone = app.clone();
                 let rm_clone = Arc::clone(&rm);
