@@ -826,6 +826,16 @@ impl FollowStreamHub {
         }
     }
 
+    /// Whether the capture `begin` returned `session` for is still running.
+    pub fn is_active(&self, session: u64) -> bool {
+        self.inner
+            .lock()
+            .unwrap()
+            .active
+            .as_ref()
+            .is_some_and(|active| active.id == session)
+    }
+
     pub fn follower_count(&self) -> usize {
         self.inner.lock().unwrap().followers.len()
     }

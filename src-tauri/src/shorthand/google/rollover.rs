@@ -128,6 +128,22 @@ pub fn write(path: &Path, state: &RolloverState) -> std::io::Result<()> {
     crate::shorthand::continue_notes::write_json(path, state)
 }
 
+/// Saves a meeting's own doc under its new name. The name arrives after the
+/// meeting ends, when the next one may already have saved itself as the last,
+/// so only the name changes and only while this is still the last doc.
+pub fn rename_last(path: &Path, document_id: &str, name: &str) -> std::io::Result<()> {
+    let mut state = read(path);
+    let Some(last) = state
+        .last
+        .as_mut()
+        .filter(|last| last.document_id == document_id)
+    else {
+        return Ok(());
+    };
+    last.name = Some(name.to_string());
+    write(path, &state)
+}
+
 /// Where the next meeting's notes go, decided before anything is created.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Plan {
@@ -194,6 +210,35 @@ mod tests {
 
     fn date(y: i32, m: u32, d: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    #[test]
+    fn a_late_rename_of_the_previous_meeting_leaves_the_newer_one_as_the_last() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = state_path(dir.path());
+        let start = |title: &str, id: &str| {
+            let mut state = read(&path);
+            state.last_meeting = Some(LastMeeting {
+                title: title.into(),
+                own_document: true,
+            });
+            state.last = Some(KnownDoc {
+                document_id: id.into(),
+                name: Some(title.into()),
+            });
+            write(&path, &state).unwrap();
+        };
+        start("Meeting A", "doc-a");
+        rename_last(&path, "doc-a", "2026-12-23 - Budget").unwrap();
+        assert_eq!(
+            read(&path).last.unwrap().name.as_deref(),
+            Some("2026-12-23 - Budget")
+        );
+
+        start("Meeting B", "doc-b");
+        let with_b = read(&path);
+        rename_last(&path, "doc-a", "2026-12-23 - Budget again").unwrap();
+        assert_eq!(read(&path), with_b);
     }
 
     #[test]

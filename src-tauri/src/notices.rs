@@ -64,6 +64,9 @@ pub enum NoticeCode {
     OwnWordsMissing,
     /// Fork: a Meeting's transcript came out without all of the others' side.
     OthersWordsMissing,
+    /// Fork: a meeting's notes stopped or never started
+    /// (`shorthand::google::runner`, `shorthand::notecraft`).
+    NotesFailed,
 }
 
 impl NoticeCode {
@@ -80,7 +83,8 @@ impl NoticeCode {
             | Self::NoModelSelected
             | Self::FileTranscriptionFailed
             | Self::RetryTranscriptionFailed
-            | Self::LiveTypeNeedsStreaming => NoticeLevel::Error,
+            | Self::LiveTypeNeedsStreaming
+            | Self::NotesFailed => NoticeLevel::Error,
             Self::PostProcessFailed
             | Self::FilePostProcessFailed
             | Self::AlreadyTakingNotes
@@ -109,6 +113,7 @@ impl NoticeCode {
             Self::AlreadyTakingNotes => &strings.already_taking_notes_title,
             Self::OwnWordsMissing => &strings.own_words_missing_title,
             Self::OthersWordsMissing => &strings.others_words_missing_title,
+            Self::NotesFailed => &strings.notes_failed_title,
         }
     }
 }

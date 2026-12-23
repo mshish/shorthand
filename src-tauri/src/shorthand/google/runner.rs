@@ -31,14 +31,17 @@
 
 use serde::Serialize;
 use specta::Type;
+use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
 use super::rollover::{self, KnownDoc, Plan};
 use super::NotesTarget;
+use crate::notices::{self, Notice, NoticeCode, NoticeSource};
 use crate::shorthand::mode::Mode;
 
 const ENGINE_NAME: &str = "shorthand-notes";
@@ -312,15 +315,20 @@ pub fn engine_command() -> Option<EngineCommand> {
     )
 }
 
+/// Notes given out since the app started. A note's file only appears once its
+/// doc is ready, seconds later, so the folder alone can't say it is taken.
+static NAMED_NOTES: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
 /// "Meeting 2026-11-25 0930" (or "Notes …" for Assisted notes), with " 2",
-/// " 3"… when that note already exists. No characters that a file name or a
-/// doc tab would trip on.
+/// " 3"… when that note already exists or another meeting has just been given
+/// it. No characters that a file name or a doc tab would trip on.
 pub(crate) fn unique_title(
     folder: &Path,
     started: chrono::DateTime<chrono::Local>,
     mode: Mode,
 ) -> String {
     let base = format!("{} {}", title_prefix(mode), started.format("%Y-%m-%d %H%M"));
+    let mut named = NAMED_NOTES.lock().unwrap_or_else(PoisonError::into_inner);
     (1..)
         .map(|n| {
             if n == 1 {
@@ -329,7 +337,10 @@ pub(crate) fn unique_title(
                 format!("{base} {n}")
             }
         })
-        .find(|title| !folder.join(format!("{title}.md")).exists())
+        .find(|title| {
+            let note = folder.join(format!("{title}.md"));
+            !note.exists() && named.insert(note)
+        })
         .expect("an unused title always exists")
 }
 
@@ -456,28 +467,97 @@ pub(crate) fn failure_message(stderr_tail: &[String], code: Option<i32>) -> Stri
         })
 }
 
-/// Called right after a capture starts. `published` is whether that capture
-/// reaches follow-stream followers; without it there's nothing for core to
-/// follow.
-pub fn on_capture_begin(app: &AppHandle, published: bool) {
+/// Why a capture in `mode` gets no notes in `target`, when it should have some:
+/// core reads the recording as a follower, so the mode's live output being off
+/// means there is nothing for it to read.
+pub(crate) fn unpublished_reason(mode: Mode) -> String {
+    let mode = match mode {
+        Mode::AssistedNotes => "Assisted notes",
+        Mode::Meeting | Mode::Dictation => "Meeting",
+    };
+    format!("Notes are written from the live transcript, which is off for {mode}. Turn on \"Follow live transcript output\" in Settings, Modes.")
+}
+
+/// A capture stopped or cancelled this soon was a slip or a second thought, so
+/// notes that never got going are not worth a notice.
+const SHORTEST_NOTED_CAPTURE: Duration = Duration::from_secs(15);
+
+/// One meeting's notes run, from the capture's side. Shared with NoteCraft.
+pub(crate) struct NotesRun<'a> {
+    app: &'a AppHandle,
+    session: u64,
+    began: Instant,
+}
+
+impl<'a> NotesRun<'a> {
+    pub(crate) fn begin(app: &'a AppHandle, session: u64) -> Self {
+        notices::clear_matching(app, NoticeSource::Model, Some(NoticeCode::NotesFailed));
+        Self {
+            app,
+            session,
+            began: Instant::now(),
+        }
+    }
+
+    /// Whether the capture these notes are for is still running. Getting a doc
+    /// ready takes seconds, and by then another may have started: core follows
+    /// whatever is recording, so it would write that one's notes a second time.
+    pub(crate) fn still_recording(&self) -> bool {
+        crate::follow_stream::hub(self.app).is_some_and(|hub| hub.is_active(self.session))
+    }
+
+    /// Tells the user the notes failed, beyond the line in Settings: they are
+    /// in a meeting, counting on notes that nothing is writing.
+    pub(crate) fn report_failure(&self, message: &str) {
+        if worth_a_notice(self.still_recording(), self.began.elapsed()) {
+            raise_notes_failed(self.app, message);
+        }
+    }
+}
+
+fn worth_a_notice(still_recording: bool, ran_for: Duration) -> bool {
+    still_recording || ran_for >= SHORTEST_NOTED_CAPTURE
+}
+
+/// Not on the overlay, which belongs to the running meeting.
+pub(crate) fn raise_notes_failed(app: &AppHandle, message: &str) {
+    notices::raise_without_overlay(
+        app,
+        Notice::new(NoticeCode::NotesFailed, NoticeSource::Model).with_detail(message.to_string()),
+    );
+}
+
+pub(crate) const ENDED_TOO_SOON: &str =
+    "The recording ended before note-taking could start, so it has no notes.";
+
+/// Called right after a capture starts. `session` is its follow-stream
+/// session; without one there's nothing for core to follow.
+pub fn on_capture_begin(app: &AppHandle, session: Option<u64>) {
     // Meetings and Assisted notes are the two notetaking modes; dictation
     // pastes into the focused window and has no notes.
     let mode = crate::shorthand::mode::active(app);
-    if !published || !matches!(mode, Mode::Meeting | Mode::AssistedNotes) {
+    if !matches!(mode, Mode::Meeting | Mode::AssistedNotes) {
         return;
     }
     if crate::settings::get_settings(app).notes_target != NotesTarget::GoogleDocs {
         return;
     }
+    let Some(session) = session else {
+        let message = unpublished_reason(mode);
+        log::warn!("Google Docs notes: {message}");
+        return raise_notes_failed(app, &message);
+    };
     let app = app.clone();
-    std::thread::spawn(move || run_meeting(&app, mode));
+    std::thread::spawn(move || run_meeting(&app, mode, session));
 }
 
-fn run_meeting(app: &AppHandle, mode: Mode) {
+fn run_meeting(app: &AppHandle, mode: Mode, session: u64) {
     let started = chrono::Local::now();
+    let run = NotesRun::begin(app, session);
     log::info!("Google Docs notes: starting for a {mode:?} recording");
     let fail = |title: String, message: String| {
         log::warn!("Google Docs notes for {title}: {message}");
+        run.report_failure(&message);
         set_last_run(app, LastRun::Failed { title, message });
     };
     let fallback_title = format!("{} {}", title_prefix(mode), started.format("%Y-%m-%d %H%M"));
@@ -640,14 +720,11 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
         document_id,
         name: shown_name,
     });
-    let save_state = |state: &rollover::RolloverState| {
-        if let Some(path) = &state_path {
-            if let Err(e) = rollover::write(path, state) {
-                log::warn!("Google Docs notes: couldn't save which doc was used: {e}");
-            }
+    if let Some(path) = &state_path {
+        if let Err(e) = rollover::write(path, &state) {
+            log::warn!("Google Docs notes: couldn't save which doc was used: {e}");
         }
-    };
-    save_state(&state);
+    }
     super::notify_status_changed(app);
     log::info!(
         "Google Docs notes for {title}: doc ready after {} ms",
@@ -670,6 +747,9 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
     let week = (settings.google_docs_layout == super::GoogleDocsLayout::TabPerMeeting
         && settings.google_docs_rollover == rollover::GoogleDocsRollover::Weekly)
         .then(|| rollover::week_tab_title(started.date_naive()));
+    if !run.still_recording() {
+        return fail(title, ENDED_TOO_SOON.into());
+    }
     let child = engine
         .command()
         .args(capture_args(
@@ -721,10 +801,12 @@ fn run_meeting(app: &AppHandle, mode: Mode) {
                         if let Some(shown) = &shown {
                             shown.rename(name);
                         }
-                        if let Some(last) = state.last.as_mut().filter(|l| l.document_id == id) {
-                            last.name = Some(name.to_string());
+                        if let Some(Err(e)) = state_path
+                            .as_deref()
+                            .map(|path| rollover::rename_last(path, id, name))
+                        {
+                            log::warn!("Google Docs notes: couldn't save the doc's new name: {e}");
                         }
-                        save_state(&state);
                     }
                 }
                 set_last_run(
@@ -755,7 +837,7 @@ async fn rename_meeting_doc(
     document_id: &str,
     name: &str,
 ) -> Result<(), String> {
-    let http = reqwest::Client::new();
+    let http = super::http_client()?;
     let pair = super::oauth::ClientCredentials {
         client_id: &saved.client_id,
         client_secret: &saved.client_secret,
@@ -774,7 +856,7 @@ async fn create_meeting_doc(
     folder_id: &str,
     title: &str,
 ) -> Result<String, String> {
-    let http = reqwest::Client::new();
+    let http = super::http_client()?;
     let pair = super::oauth::ClientCredentials {
         client_id: &saved.client_id,
         client_secret: &saved.client_secret,
@@ -839,11 +921,33 @@ mod tests {
             unique_title(dir.path(), started, Mode::Meeting),
             "Meeting 2026-11-25 0930"
         );
-        std::fs::write(dir.path().join("Meeting 2026-11-25 0930.md"), "").unwrap();
+        // A second start in the same minute, before the first note exists.
         assert_eq!(
             unique_title(dir.path(), started, Mode::Meeting),
             "Meeting 2026-11-25 0930 2"
         );
+        // A note from before the app was last opened.
+        std::fs::write(dir.path().join("Meeting 2026-11-25 0930 3.md"), "").unwrap();
+        assert_eq!(
+            unique_title(dir.path(), started, Mode::Meeting),
+            "Meeting 2026-11-25 0930 4"
+        );
+    }
+
+    #[test]
+    fn failed_notes_are_reported_unless_the_capture_was_over_in_seconds() {
+        let soon = Duration::from_secs(3);
+        assert!(worth_a_notice(true, soon));
+        assert!(!worth_a_notice(false, soon));
+        assert!(worth_a_notice(false, Duration::from_secs(1800)));
+    }
+
+    #[test]
+    fn a_mode_with_no_live_output_says_which_setting_to_turn_on() {
+        assert!(unpublished_reason(Mode::Meeting).contains("off for Meeting."));
+        assert!(unpublished_reason(Mode::AssistedNotes).contains("off for Assisted notes."));
+        let strings = include_str!("../../../../src/shorthand/locales/en.json");
+        assert!(strings.contains("\"Follow live transcript output\""));
     }
 
     #[test]

@@ -13,7 +13,7 @@ use interprocess::local_socket::{
     ListenerOptions, Name,
 };
 use tauri::AppHandle;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
 use super::{socket_name_owned, FollowStreamHub};
 
@@ -233,7 +233,7 @@ async fn serve_follower(
     hub: Arc<FollowStreamHub>,
 ) {
     let follower_id = follower.id();
-    let (_, mut writer) = stream.split();
+    let (mut reader, mut writer) = stream.split();
     let result = async {
         for line in backlog {
             writer.write_all(line.as_bytes()).await?;
@@ -245,8 +245,15 @@ async fn serve_follower(
                 writer.write_all(line.as_bytes()).await?;
             }
             writer.flush().await?;
-            if !follower.wait().await {
-                break;
+            // With no recording nothing is written, so a write can't tell that
+            // the follower has gone: it would hold its slot until the next one.
+            tokio::select! {
+                attached = follower.wait() => {
+                    if !attached {
+                        break;
+                    }
+                }
+                () = hung_up(&mut reader) => return Err(io::ErrorKind::BrokenPipe.into()),
             }
         }
         for line in follower.drain() {
@@ -262,6 +269,13 @@ async fn serve_follower(
     }
     // Harmless when set_enabled(false) or overflow eviction removed it first.
     hub.unsubscribe(follower_id);
+}
+
+/// Resolves once the follower closes its end. Followers send nothing, so
+/// anything that does arrive is ignored.
+async fn hung_up(reader: &mut (impl AsyncRead + Unpin)) {
+    let mut ignored = [0_u8; 64];
+    while matches!(reader.read(&mut ignored).await, Ok(1..)) {}
 }
 
 #[cfg(unix)]
@@ -418,6 +432,37 @@ mod tests {
             .find(",\"emitted_at\":")
             .unwrap_or_else(|| panic!("every event is stamped, got {line}"));
         format!("{}}}\n", &line[..start])
+    }
+
+    #[tokio::test]
+    async fn followers_that_left_while_nothing_records_give_their_slot_back() {
+        let name = unique_name("left_while_idle");
+        let hub = Arc::new(FollowStreamHub::default());
+        let server = FollowStreamServer::default();
+        server
+            .start_with_name(name.clone(), "test-version", Arc::clone(&hub))
+            .await
+            .unwrap();
+
+        // As many as may be attached at once, each gone before the next.
+        for _ in 0..super::super::MAX_FOLLOWERS {
+            let mut client = connect(name.clone()).await;
+            assert!(read_line(&mut client).await.contains("\"t\":\"hello\""));
+            assert!(read_line(&mut client)
+                .await
+                .contains("\"t\":\"capture_state\""));
+        }
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while hub.follower_count() > 0 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("followers that hung up still hold their slots");
+
+        let mut client = connect(name).await;
+        assert!(read_line(&mut client).await.contains("\"t\":\"hello\""));
+        server.stop();
     }
 
     #[tokio::test]

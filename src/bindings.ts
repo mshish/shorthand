@@ -2142,7 +2142,12 @@ export type NoticeCode = "TranscriptionFailed" | "PasteFailed" | "PasteBlockedEl
 /**
  * Fork: a Meeting's transcript came out without all of the others' side.
  */
-"OthersWordsMissing"
+"OthersWordsMissing" | 
+/**
+ * Fork: a meeting's notes stopped or never started
+ * (`shorthand::google::runner`, `shorthand::notecraft`).
+ */
+"NotesFailed"
 export type NoticeLevel = 
 /**
  * Nothing came out, or Handy can't do its job.

@@ -77,6 +77,10 @@ const NOTICE_DISPLAY: Record<NoticeCode, NoticeDisplay> = {
     title: "errors.othersWordsMissingTitle",
     explanation: (t) => t("errors.othersWordsMissing"),
   },
+  // Fork: the detail says what stopped a meeting's notes.
+  NotesFailed: {
+    title: "errors.notesFailedTitle",
+  },
   FilePostProcessFailed: {
     title: "errors.filePostProcessFailedTitle",
     explanation: (t) => t("errors.filePostProcessFailed"),
