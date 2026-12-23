@@ -49,7 +49,8 @@
   --ov-open-w: 392px; /* Live panel, expanded */
   --ov-base-h: 40px; /* control-row height (.sbase) */
   --ov-cap-max-h: 64px; /* max height of the single-lane live-text region */
-  --ov-dual-cap-max-h: 104px; /* two-lane (Meeting) live-text region */
+  --ov-dual-cap-max-h: 134px; /* two-lane (Meeting) live-text region: two lanes */
+  --ov-lane-max-h: 41px; /* two lines of one lane's text */
   --ov-max-w: 400px; /* widest a card may be (Live panel: 392 + 2 border) */
   --ov-error-max-w: 360px; /* error card wraps at this width */
 }
@@ -310,6 +311,34 @@
 }
 .stream-lane.system-lane {
   border-inline-start-color: var(--s-accent);
+}
+/* Each lane scrolls by itself, so neither can push the other out of the panel.
+   While only one side has spoken it has room for both lanes' lines. */
+.stext-cap.dual-lane {
+  -webkit-mask-image: none;
+  mask-image: none;
+  overflow: hidden;
+}
+.stext-cap.dual-lane .stream-lane {
+  flex-shrink: 0;
+}
+.stext-cap.dual-lane .stream-lane p {
+  max-height: var(--ov-lane-max-h);
+  margin: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.stext-cap.dual-lane .stream-lane:only-child p {
+  max-height: calc(2 * var(--ov-lane-max-h));
+}
+.stext-cap.dual-lane .stream-lane p::-webkit-scrollbar {
+  display: none;
+}
+.stext-cap.dual-lane .stream-lane p.overflowing {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 8px);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 8px);
 }
 .stream-lane-label {
   display: block;

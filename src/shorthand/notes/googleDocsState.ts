@@ -29,6 +29,13 @@ export type GoogleDocsRowState =
   | { phase: "connecting" }
   | { phase: "ready"; status: GoogleDocsStatus };
 
+/**
+ * What a freshly read status shows. A sign-in outlives the page that started
+ * it, so coming back to Notes has to show it, with its Cancel, again.
+ */
+export const rowState = (status: GoogleDocsStatus): GoogleDocsRowState =>
+  status.signing_in ? { phase: "connecting" } : { phase: "ready", status };
+
 export interface GoogleDocsView {
   /** "Meeting doc" or "Meeting folder", by layout. */
   titleKey: string;

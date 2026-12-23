@@ -742,6 +742,8 @@ struct DownloadCleanup<'a> {
     available_models: &'a Mutex<HashMap<String, ModelInfo>>,
     cancel_flags: &'a Arc<Mutex<HashMap<String, CancellationToken>>>,
     model_id: String,
+    /// This download's own token.
+    cancel_token: CancellationToken,
     disarmed: bool,
 }
 
@@ -750,13 +752,24 @@ impl<'a> Drop for DownloadCleanup<'a> {
         if self.disarmed {
             return;
         }
+        // A cancelled transfer can take a moment to unwind, and by then the
+        // user may have started the download again. The state is that one's now.
+        let mut cancel_flags = self.cancel_flags.lock().unwrap();
+        if self.cancel_token.is_cancelled()
+            && cancel_flags
+                .get(&self.model_id)
+                .is_some_and(|current| !current.is_cancelled())
+        {
+            return;
+        }
+        cancel_flags.remove(&self.model_id);
+        drop(cancel_flags);
         {
             let mut models = self.available_models.lock().unwrap();
             if let Some(model) = models.get_mut(self.model_id.as_str()) {
                 model.is_downloading = false;
             }
         }
-        self.cancel_flags.lock().unwrap().remove(&self.model_id);
     }
 }
 
@@ -1854,6 +1867,7 @@ impl ModelManager {
             available_models: &self.available_models,
             cancel_flags: &self.cancel_flags,
             model_id: model_id.clone(),
+            cancel_token: cancel_token.clone(),
             disarmed: false,
         };
 
@@ -2317,6 +2331,7 @@ impl ModelManager {
             available_models: &self.available_models,
             cancel_flags: &self.cancel_flags,
             model_id: model_id.to_string(),
+            cancel_token: cancel_token.clone(),
             disarmed: false,
         };
 
@@ -2615,6 +2630,36 @@ impl ModelManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cancelled_download_still_unwinding_leaves_the_retry_cancellable() {
+        let models: Mutex<HashMap<String, ModelInfo>> = Mutex::new(HashMap::new());
+        let flags: Arc<Mutex<HashMap<String, CancellationToken>>> = Arc::default();
+        let start = || {
+            let cancel_token = CancellationToken::new();
+            flags
+                .lock()
+                .unwrap()
+                .insert("m".into(), cancel_token.clone());
+            DownloadCleanup {
+                available_models: &models,
+                cancel_flags: &flags,
+                model_id: "m".into(),
+                cancel_token,
+                disarmed: false,
+            }
+        };
+        let first = start();
+        first.cancel_token.cancel();
+        let second = start();
+        drop(first);
+        assert!(
+            flags.lock().unwrap().contains_key("m"),
+            "Cancel no longer reaches the running download"
+        );
+        drop(second);
+        assert!(flags.lock().unwrap().is_empty());
+    }
 
     #[test]
     fn detector_then_model_report_as_one_bar() {

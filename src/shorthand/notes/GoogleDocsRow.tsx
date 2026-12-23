@@ -15,6 +15,7 @@ import {
   describeGoogleDocs,
   GOOGLE_ACTION_LABEL_KEYS,
   googleDocsInfoKey,
+  rowState,
   type GoogleDocsAction,
   type GoogleDocsRowState,
 } from "./googleDocsState";
@@ -45,13 +46,13 @@ export const GoogleDocsRow: React.FC<GoogleDocsRowProps> = ({
   const [actionError, setActionError] = useState<string | null>(null);
   /** Set by Cancel, so the sign-in it stops doesn't read as a failure. */
   const cancelled = useRef(false);
+  /** This row is waiting on its own connect, which says how it ended. */
+  const connecting = useRef(false);
 
   const refresh = useCallback(async () => {
     try {
       const status = await commands.getGoogleDocsStatus();
-      setState((current) =>
-        current.phase === "connecting" ? current : { phase: "ready", status },
-      );
+      if (!connecting.current) setState(rowState(status));
     } catch (error) {
       setState({ phase: "error", message: String(error) });
     }
@@ -91,10 +92,12 @@ export const GoogleDocsRow: React.FC<GoogleDocsRowProps> = ({
         case "change_doc":
         case "connect_create": {
           cancelled.current = false;
+          connecting.current = true;
           setState({ phase: "connecting" });
           const result = await commands.connectGoogleDocs(
             action === "connect_create",
           );
+          connecting.current = false;
           if (result.status === "error") {
             if (!cancelled.current) setActionError(String(result.error));
             setState({ phase: "loading" });
@@ -107,8 +110,10 @@ export const GoogleDocsRow: React.FC<GoogleDocsRowProps> = ({
         case "connect_folder":
         case "set_up_folder": {
           cancelled.current = false;
+          connecting.current = true;
           setState({ phase: "connecting" });
           const result = await commands.connectGoogleFolder();
+          connecting.current = false;
           if (result.status === "error") {
             if (!cancelled.current) setActionError(String(result.error));
             setState({ phase: "loading" });
@@ -139,6 +144,7 @@ export const GoogleDocsRow: React.FC<GoogleDocsRowProps> = ({
         }
       }
     } catch (error) {
+      connecting.current = false;
       setActionError(String(error));
       setState({ phase: "loading" });
       await refresh();

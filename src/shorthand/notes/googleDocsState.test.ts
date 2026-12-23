@@ -10,6 +10,7 @@ import {
   describeGoogleDocs,
   GOOGLE_ACTION_LABEL_KEYS,
   googleDocsInfoKey,
+  rowState,
   type GoogleDocsRowState,
 } from "./googleDocsState";
 
@@ -17,6 +18,7 @@ const status = (
   overrides: Partial<GoogleDocsStatus> = {},
 ): GoogleDocsStatus => ({
   sign_in_available: true,
+  signing_in: false,
   connected: false,
   document_url: null,
   engine_found: true,
@@ -265,5 +267,16 @@ describe("describeGoogleDocs", () => {
     for (const key of Object.values(GOOGLE_ACTION_LABEL_KEYS)) {
       expect(typeof strings[key]).toBe("string");
     }
+  });
+});
+
+describe("rowState", () => {
+  test("a sign-in still waiting in the browser shows as one, with Cancel", () => {
+    const state = rowState(status({ signing_in: true }));
+    expect(state).toEqual({ phase: "connecting" });
+    expect(
+      describeGoogleDocs(state, "tab_per_meeting", "never").actions,
+    ).toEqual(["cancel"]);
+    expect(rowState(status()).phase).toBe("ready");
   });
 });

@@ -59,10 +59,10 @@ const OVERLAY_HEIGHT: f64 = 50.0;
 // Actual is 394x118, just a little extra
 const OVERLAY_STREAM_WIDTH: f64 = 400.0;
 const OVERLAY_STREAM_HEIGHT: f64 = 120.0;
-// Shorthand: a Meeting's two-lane Live panel. Its text region is capped at
-// 104 (`--ov-dual-cap-max-h`) rather than 64, so the card is 40 + 104 + 12
-// padding + 2 border = 158; a little extra, as above.
-const OVERLAY_DUAL_STREAM_HEIGHT: f64 = 164.0;
+// Shorthand: a Meeting's two-lane Live panel. Each lane is a label and two
+// lines (`--ov-lane-max-h`), so the card is 40 + 120 + 12 padding + 2 border
+// = 174; a little extra, as above.
+const OVERLAY_DUAL_STREAM_HEIGHT: f64 = 178.0;
 
 /// Whether the Live panel about to show streams a second (system-audio) lane.
 /// Set when a recording starts its lanes, read when the overlay is sized. The

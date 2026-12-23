@@ -125,6 +125,8 @@ fn built_in_oauth_client() -> Option<OAuthClient> {
 pub struct GoogleDocsStatus {
     /// This build has an OAuth client to sign in with.
     pub sign_in_available: bool,
+    /// Waiting on a sign-in in the browser, which Cancel can stop.
+    pub signing_in: bool,
     pub connected: bool,
     /// The document meetings go into, when connected.
     pub document_url: Option<String>,
@@ -228,6 +230,7 @@ fn current_status(app: &AppHandle) -> GoogleDocsStatus {
     };
     GoogleDocsStatus {
         sign_in_available: using_custom_client || built_in_oauth_client().is_some(),
+        signing_in: SIGN_IN_RUNNING.load(Ordering::Acquire),
         connected: document_id.is_some(),
         document_url: document_id.as_deref().map(document_url),
         document_name,
