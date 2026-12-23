@@ -1,7 +1,7 @@
 /**
  * Fork-only. Minimal ambient types for Bun-specific APIs, scoped to what
- * `branding.test.ts` actually calls: the `bun:test` module, and the
- * `import.meta.dir` runtime extension it uses to locate fixture files.
+ * the unit tests actually call: the `bun:test` module, and the
+ * `import.meta.dir` runtime extension `branding.test.ts` uses to locate fixture files.
  *
  * There is no `bun-types`/`@types/bun` devDependency in this repo — adding
  * one would violate this plan's "zero new dependencies" rule (see
@@ -25,6 +25,9 @@ declare module "bun:test" {
       toEqual(expected: T): void;
       toMatch(expected: RegExp | string): void;
     };
+  };
+  export const mock: {
+    module(specifier: string, factory: () => unknown): void;
   };
 }
 

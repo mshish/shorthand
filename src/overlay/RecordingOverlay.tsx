@@ -18,6 +18,7 @@ import { noticeDisplay } from "@/lib/notices";
 import type { ModelStateEvent } from "@/lib/types/events";
 import { getLanguageDirection } from "@/lib/utils/rtl";
 import { overlayErrorKeys } from "@/shorthand/overlayError";
+import { StreamLane } from "@/shorthand/StreamLane";
 import { tailStart } from "@/shorthand/overlayTail";
 import { FIT_IGNORE_ATTR, useOverlayFit } from "@/shorthand/useOverlayFit";
 
@@ -151,6 +152,10 @@ const RecordingOverlay: React.FC = () => {
           tailStartRef.current = { mic: 0, system: 0 };
           setMicStreamText(emptyStreamText("mic"));
           setSystemStreamText(emptyStreamText("system"));
+          // Here too: a very quick stop has moved on to "working" by the time
+          // the awaits below are done.
+          setPhase("listening");
+          setWorkKind("transcribing");
         }
 
         await syncLanguageFromSettings();
@@ -179,8 +184,6 @@ const RecordingOverlay: React.FC = () => {
         }
         setState(overlayState);
         if (overlayState === "streaming") {
-          setPhase("listening");
-          setWorkKind("transcribing");
           setElapsed(0);
           setLoadNoticeShown(false);
           setSession((s) => s + 1); // remount the card fresh for this session
@@ -589,40 +592,20 @@ const RecordingOverlay: React.FC = () => {
                   </p>
                 )}
                 {systemHasText && micHasText && (
-                  <div className="stream-lane mic-lane">
-                    <span className="stream-lane-label">
-                      {t("transcript.speakerMic")}
-                    </span>
-                    <p>
-                      <span className="committed">
-                        {micStreamText.committed
-                          ? micStreamText.committed + " "
-                          : ""}
-                      </span>
-                      <span className="tentative">
-                        {micStreamText.tentative}
-                      </span>
-                      {!working && <span className="scaret" />}
-                    </p>
-                  </div>
+                  <StreamLane
+                    className="mic-lane"
+                    label={t("transcript.speakerMic")}
+                    text={micStreamText}
+                    caret={!working}
+                  />
                 )}
                 {systemHasText && (
-                  <div className="stream-lane system-lane">
-                    <span className="stream-lane-label">
-                      {t("transcript.speakerSystem")}
-                    </span>
-                    <p>
-                      <span className="committed">
-                        {systemStreamText.committed
-                          ? systemStreamText.committed + " "
-                          : ""}
-                      </span>
-                      <span className="tentative">
-                        {systemStreamText.tentative}
-                      </span>
-                      {!working && <span className="scaret" />}
-                    </p>
-                  </div>
+                  <StreamLane
+                    className="system-lane"
+                    label={t("transcript.speakerSystem")}
+                    text={systemStreamText}
+                    caret={!working}
+                  />
                 )}
               </div>
             </div>

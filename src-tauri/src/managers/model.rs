@@ -742,12 +742,37 @@ struct DownloadCleanup<'a> {
     available_models: &'a Mutex<HashMap<String, ModelInfo>>,
     cancel_flags: &'a Arc<Mutex<HashMap<String, CancellationToken>>>,
     model_id: String,
+    /// This download's own token.
+    cancel_token: CancellationToken,
     disarmed: bool,
+}
+
+/// Drops an ended download's token. `false`, with nothing dropped, when the
+/// download has been started again since: a cancelled transfer can take a
+/// moment to unwind, and by then the state is the new one's.
+fn forget_download(
+    cancel_flags: &Mutex<HashMap<String, CancellationToken>>,
+    model_id: &str,
+    ended: &CancellationToken,
+) -> bool {
+    let mut cancel_flags = cancel_flags.lock().unwrap();
+    if ended.is_cancelled()
+        && cancel_flags
+            .get(model_id)
+            .is_some_and(|current| !current.is_cancelled())
+    {
+        return false;
+    }
+    cancel_flags.remove(model_id);
+    true
 }
 
 impl<'a> Drop for DownloadCleanup<'a> {
     fn drop(&mut self) {
         if self.disarmed {
+            return;
+        }
+        if !forget_download(self.cancel_flags, &self.model_id, &self.cancel_token) {
             return;
         }
         {
@@ -756,7 +781,6 @@ impl<'a> Drop for DownloadCleanup<'a> {
                 model.is_downloading = false;
             }
         }
-        self.cancel_flags.lock().unwrap().remove(&self.model_id);
     }
 }
 
@@ -1854,6 +1878,7 @@ impl ModelManager {
             available_models: &self.available_models,
             cancel_flags: &self.cancel_flags,
             model_id: model_id.clone(),
+            cancel_token: cancel_token.clone(),
             disarmed: false,
         };
 
@@ -1909,7 +1934,7 @@ impl ModelManager {
 
         cleanup.disarmed = true;
         self.update_download_status()?;
-        self.cancel_flags.lock().unwrap().remove(&model_id);
+        forget_download(&self.cancel_flags, &model_id, &cancel_token);
         let _ = self.app_handle.emit("model-download-complete", &model_id);
         info!("HF model {} downloaded", model_id);
         Ok(())
@@ -1945,10 +1970,7 @@ impl ModelManager {
         let fetched = self
             .fetch_language_detector(ProgressTarget::own(LANGUAGE_DETECTOR_ID), &cancel_token)
             .await;
-        self.cancel_flags
-            .lock()
-            .unwrap()
-            .remove(LANGUAGE_DETECTOR_ID);
+        forget_download(&self.cancel_flags, LANGUAGE_DETECTOR_ID, &cancel_token);
         if fetched? {
             let _ = self
                 .app_handle
@@ -2317,6 +2339,7 @@ impl ModelManager {
             available_models: &self.available_models,
             cancel_flags: &self.cancel_flags,
             model_id: model_id.to_string(),
+            cancel_token: cancel_token.clone(),
             disarmed: false,
         };
 
@@ -2355,7 +2378,7 @@ impl ModelManager {
                 model.partial_size = 0;
             }
         }
-        self.cancel_flags.lock().unwrap().remove(model_id);
+        forget_download(&self.cancel_flags, model_id, &cancel_token);
 
         // Emit completion event
         let _ = self.app_handle.emit("model-download-complete", model_id);
@@ -2615,6 +2638,36 @@ impl ModelManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cancelled_download_still_unwinding_leaves_the_retry_cancellable() {
+        let models: Mutex<HashMap<String, ModelInfo>> = Mutex::new(HashMap::new());
+        let flags: Arc<Mutex<HashMap<String, CancellationToken>>> = Arc::default();
+        let start = || {
+            let cancel_token = CancellationToken::new();
+            flags
+                .lock()
+                .unwrap()
+                .insert("m".into(), cancel_token.clone());
+            DownloadCleanup {
+                available_models: &models,
+                cancel_flags: &flags,
+                model_id: "m".into(),
+                cancel_token,
+                disarmed: false,
+            }
+        };
+        let first = start();
+        first.cancel_token.cancel();
+        let second = start();
+        drop(first);
+        assert!(
+            flags.lock().unwrap().contains_key("m"),
+            "Cancel no longer reaches the running download"
+        );
+        drop(second);
+        assert!(flags.lock().unwrap().is_empty());
+    }
 
     #[test]
     fn detector_then_model_report_as_one_bar() {

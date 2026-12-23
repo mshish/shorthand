@@ -137,6 +137,17 @@ export const useShortcutCapture = (
     return () => window.removeEventListener("keydown", onKey, true);
   }, [capturing, escapeCancels, finish]);
 
+  // The backend hears keys typed in any app, so a field left armed in a window
+  // the user has gone from would take the next key they type as the shortcut.
+  useEffect(() => {
+    // Mid-combo, it's the combo itself that took the focus (Win opens Start).
+    // With handy-keys, letting go of it still sets the shortcut; this window's
+    // own key events never see it let go.
+    if (!capturing || (partial && handyKeys)) return;
+    window.addEventListener("blur", finish);
+    return () => window.removeEventListener("blur", finish);
+  }, [capturing, handyKeys, partial, finish]);
+
   // handy-keys: the backend reports keys while recording.
   useEffect(() => {
     if (!capturing || !handyKeys) return;

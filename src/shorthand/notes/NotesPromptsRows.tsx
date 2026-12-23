@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { commands, type LLMPrompt } from "@/bindings";
 import { Button } from "@/components/ui/Button";
@@ -38,6 +38,8 @@ export const NotesPromptsRows: React.FC<NotesPromptsRowsProps> = ({
 
   const [editing, setEditing] = useState<string>(DEFAULT_MEETING);
   const [isCreating, setIsCreating] = useState(false);
+  /** Counts New and Cancel, to tell whether a slow Default is still wanted. */
+  const creations = useRef(0);
   const [draftName, setDraftName] = useState("");
   const [draftText, setDraftText] = useState("");
   const [defaults, setDefaults] = useState<Defaults>({});
@@ -93,9 +95,21 @@ export const NotesPromptsRows: React.FC<NotesPromptsRowsProps> = ({
   };
 
   const startCreate = async (fromKey: "meeting" | "assisted") => {
+    const creation = ++creations.current;
     setIsCreating(true);
     setDraftName("");
-    setDraftText((await loadDefault(fromKey)) ?? "");
+    setDraftText("");
+    const text = await loadDefault(fromKey);
+    // Cancelled while it loaded: the editor is showing the user's own prompt.
+    // Typed into meanwhile: what they typed stays.
+    if (creations.current === creation) {
+      setDraftText((typed) => typed || (text ?? ""));
+    }
+  };
+
+  const stopCreating = () => {
+    creations.current += 1;
+    setIsCreating(false);
   };
 
   const create = async () => {
@@ -245,11 +259,7 @@ export const NotesPromptsRows: React.FC<NotesPromptsRowsProps> = ({
                 >
                   {t("settings.notes.prompts.create")}
                 </Button>
-                <Button
-                  onClick={() => setIsCreating(false)}
-                  variant="secondary"
-                  size="md"
-                >
+                <Button onClick={stopCreating} variant="secondary" size="md">
                   {t("settings.notes.prompts.cancel")}
                 </Button>
               </div>

@@ -1839,7 +1839,11 @@ export type GoogleDocsStatus = {
 /**
  * This build has an OAuth client to sign in with.
  */
-sign_in_available: boolean; connected: boolean; 
+sign_in_available: boolean; 
+/**
+ * Waiting on a sign-in in the browser, which Cancel can stop.
+ */
+signing_in: boolean; connected: boolean; 
 /**
  * The document meetings go into, when connected.
  */
