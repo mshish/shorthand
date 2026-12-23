@@ -24,7 +24,7 @@
     "check:locale-drift": "bun scripts/check-locale-drift.ts",
     "check:fork-translations": "bun scripts/check-fork-translations.ts",
     "check:settings": "bun scripts/check-settings-coverage.ts",
-    "test:unit": "bun test src/shorthand",
+    "test:unit": "bun test src/shorthand && bun test src/stores",
     "golden:branding": "bun scripts/write-branding-golden.ts",
     "sync:catalog": "bun scripts/sync-catalog.ts",
     "check:catalog": "bun scripts/sync-catalog.ts --check",

@@ -1,6 +1,7 @@
 /**
  * Bun coverage for `settingsStore.updateSetting`: a change that fails puts back
- * its own setting and leaves alone the ones saved while it was failing.
+ * its own setting and leaves alone the ones saved while it was failing. Run in a
+ * process of its own (`test:unit`): the modules it mocks stay mocked.
  */
 
 import { expect, mock, test } from "bun:test";
@@ -26,7 +27,7 @@ mock.module("@/bindings", () => ({
 mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 
 test("a failed change rolls back only its own setting", async () => {
-  const { useSettingsStore } = await import("../stores/settingsStore");
+  const { useSettingsStore } = await import("./settingsStore");
   const { refreshSettings, updateSetting } = useSettingsStore.getState();
   await refreshSettings();
 

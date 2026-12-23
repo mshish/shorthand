@@ -747,23 +747,34 @@ struct DownloadCleanup<'a> {
     disarmed: bool,
 }
 
+/// Drops an ended download's token. `false`, with nothing dropped, when the
+/// download has been started again since: a cancelled transfer can take a
+/// moment to unwind, and by then the state is the new one's.
+fn forget_download(
+    cancel_flags: &Mutex<HashMap<String, CancellationToken>>,
+    model_id: &str,
+    ended: &CancellationToken,
+) -> bool {
+    let mut cancel_flags = cancel_flags.lock().unwrap();
+    if ended.is_cancelled()
+        && cancel_flags
+            .get(model_id)
+            .is_some_and(|current| !current.is_cancelled())
+    {
+        return false;
+    }
+    cancel_flags.remove(model_id);
+    true
+}
+
 impl<'a> Drop for DownloadCleanup<'a> {
     fn drop(&mut self) {
         if self.disarmed {
             return;
         }
-        // A cancelled transfer can take a moment to unwind, and by then the
-        // user may have started the download again. The state is that one's now.
-        let mut cancel_flags = self.cancel_flags.lock().unwrap();
-        if self.cancel_token.is_cancelled()
-            && cancel_flags
-                .get(&self.model_id)
-                .is_some_and(|current| !current.is_cancelled())
-        {
+        if !forget_download(self.cancel_flags, &self.model_id, &self.cancel_token) {
             return;
         }
-        cancel_flags.remove(&self.model_id);
-        drop(cancel_flags);
         {
             let mut models = self.available_models.lock().unwrap();
             if let Some(model) = models.get_mut(self.model_id.as_str()) {
@@ -1923,7 +1934,7 @@ impl ModelManager {
 
         cleanup.disarmed = true;
         self.update_download_status()?;
-        self.cancel_flags.lock().unwrap().remove(&model_id);
+        forget_download(&self.cancel_flags, &model_id, &cancel_token);
         let _ = self.app_handle.emit("model-download-complete", &model_id);
         info!("HF model {} downloaded", model_id);
         Ok(())
@@ -1959,10 +1970,7 @@ impl ModelManager {
         let fetched = self
             .fetch_language_detector(ProgressTarget::own(LANGUAGE_DETECTOR_ID), &cancel_token)
             .await;
-        self.cancel_flags
-            .lock()
-            .unwrap()
-            .remove(LANGUAGE_DETECTOR_ID);
+        forget_download(&self.cancel_flags, LANGUAGE_DETECTOR_ID, &cancel_token);
         if fetched? {
             let _ = self
                 .app_handle
@@ -2370,7 +2378,7 @@ impl ModelManager {
                 model.partial_size = 0;
             }
         }
-        self.cancel_flags.lock().unwrap().remove(model_id);
+        forget_download(&self.cancel_flags, model_id, &cancel_token);
 
         // Emit completion event
         let _ = self.app_handle.emit("model-download-complete", model_id);
