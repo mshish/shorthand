@@ -532,9 +532,33 @@ impl HistoryManager {
         Ok(deleted_count)
     }
 
-    fn cleanup_by_count(&self, limit: usize) -> Result<()> {
+    /// How many entries a cleanup would delete under these settings, so the
+    /// user can be asked before they apply.
+    pub fn count_entries_to_clean_up(
+        &self,
+        retention_period: crate::settings::RecordingRetentionPeriod,
+        limit: usize,
+    ) -> Result<usize> {
         let conn = self.get_connection()?;
+        Self::count_entries_to_clean_up_with_conn(&conn, retention_period, limit)
+    }
 
+    fn count_entries_to_clean_up_with_conn(
+        conn: &Connection,
+        retention_period: crate::settings::RecordingRetentionPeriod,
+        limit: usize,
+    ) -> Result<usize> {
+        use crate::settings::RecordingRetentionPeriod;
+
+        let entries = match retention_period {
+            RecordingRetentionPeriod::Never => Vec::new(),
+            RecordingRetentionPeriod::PreserveLimit => Self::entries_over_limit(conn, limit)?,
+            _ => Self::entries_past_retention(conn, retention_period)?,
+        };
+        Ok(entries.len())
+    }
+
+    fn entries_over_limit(conn: &Connection, limit: usize) -> Result<Vec<(i64, String)>> {
         // Unsaved dictations, newest first. Transcribed files are only ever
         // deleted explicitly, and don't count toward the limit.
         let mut stmt = conn.prepare(
@@ -550,24 +574,24 @@ impl HistoryManager {
             entries.push(row?);
         }
 
-        if entries.len() > limit {
-            let entries_to_delete = &entries[limit..];
-            let deleted_count = self.delete_entries_and_files(entries_to_delete)?;
+        Ok(entries.into_iter().skip(limit).collect())
+    }
 
-            if deleted_count > 0 {
-                debug!("Cleaned up {} old history entries by count", deleted_count);
-            }
+    fn cleanup_by_count(&self, limit: usize) -> Result<()> {
+        let entries_to_delete = Self::entries_over_limit(&self.get_connection()?, limit)?;
+        let deleted_count = self.delete_entries_and_files(&entries_to_delete)?;
+
+        if deleted_count > 0 {
+            debug!("Cleaned up {} old history entries by count", deleted_count);
         }
 
         Ok(())
     }
 
-    fn cleanup_by_time(
-        &self,
+    fn entries_past_retention(
+        conn: &Connection,
         retention_period: crate::settings::RecordingRetentionPeriod,
-    ) -> Result<()> {
-        let conn = self.get_connection()?;
-
+    ) -> Result<Vec<(i64, String)>> {
         // Calculate cutoff timestamp (current time minus retention period)
         let now = Utc::now().timestamp();
         let cutoff_timestamp = match retention_period {
@@ -592,6 +616,15 @@ impl HistoryManager {
             entries_to_delete.push(row?);
         }
 
+        Ok(entries_to_delete)
+    }
+
+    fn cleanup_by_time(
+        &self,
+        retention_period: crate::settings::RecordingRetentionPeriod,
+    ) -> Result<()> {
+        let entries_to_delete =
+            Self::entries_past_retention(&self.get_connection()?, retention_period)?;
         let deleted_count = self.delete_entries_and_files(&entries_to_delete)?;
 
         if deleted_count > 0 {
@@ -961,6 +994,47 @@ mod tests {
 
         assert_eq!(entry.timestamp, 100);
         assert_eq!(entry.transcription_text, "completed");
+    }
+
+    #[test]
+    fn counts_only_what_a_cleanup_would_delete() {
+        use crate::settings::RecordingRetentionPeriod::{Days3, Never, PreserveLimit, Weeks2};
+
+        let conn = setup_conn();
+        let now = Utc::now().timestamp();
+        let day = 24 * 60 * 60;
+        for age_in_days in [0, 1, 5, 20] {
+            insert_entry(&conn, now - age_in_days * day, "dictated", None);
+        }
+        // Neither a saved entry nor a transcribed file is ever cleaned up.
+        insert_entry(&conn, now - 100 * day, "saved", None);
+        conn.execute(
+            "UPDATE transcription_history SET saved = 1 WHERE transcription_text = 'saved'",
+            [],
+        )
+        .expect("save entry");
+        insert_entry(&conn, now - 101 * day, "file", None);
+        conn.execute(
+            "UPDATE transcription_history SET source_name = 'talk.mp4' WHERE transcription_text = 'file'",
+            [],
+        )
+        .expect("mark entry as a file");
+
+        let count = |period, limit| {
+            HistoryManager::count_entries_to_clean_up_with_conn(&conn, period, limit)
+                .expect("count entries")
+        };
+        assert_eq!(count(Never, 0), 0);
+        assert_eq!(count(PreserveLimit, 0), 4);
+        assert_eq!(count(PreserveLimit, 3), 1);
+        assert_eq!(count(PreserveLimit, 4), 0);
+        assert_eq!(count(PreserveLimit, 1000), 0);
+        assert_eq!(count(Days3, 0), 2);
+        assert_eq!(count(Weeks2, 0), 1);
+
+        // Over the limit means the oldest ones, not the newest.
+        let over = HistoryManager::entries_over_limit(&conn, 3).expect("entries over limit");
+        assert_eq!(over[0].1, format!("handy-{}.wav", now - 20 * day));
     }
 
     #[test]
