@@ -556,9 +556,11 @@ function Invoke-Record {
 
             $now = $clock.Elapsed.TotalSeconds
             if ((Test-Active $meeting) -and ($now -ge $next -or $meeting.Done)) {
+                # Timed right at the reading: the first graphics counters can
+                # take a second, which would inflate the cores in use.
                 $newTable = Get-ProcessTable
-                $newGpu = Get-GpuCounters
                 $newAt = $clock.Elapsed.TotalSeconds
+                $newGpu = Get-GpuCounters
                 $parts = Get-ShorthandParts $newTable $ProcessName
                 if ($null -eq $table) {
                     $setup = Get-Setup $newTable $ProcessName

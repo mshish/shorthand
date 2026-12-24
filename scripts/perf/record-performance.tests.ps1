@@ -201,6 +201,7 @@ class Program {
         Assert-True $saved.complete 'the recorder stops when the meeting is done'
         Assert-Equal 3 $saved.speed_times_real_time 'it reads the live log, across a restart'
         Assert-True ($saved.cores_engine_average -gt 0.3 -and $saved.cores_engine_average -lt 1.5) "a busy worker is about one core ($($saved.cores_engine_average))"
+        Assert-True ($saved.cores_busiest -lt 1.4) "no reading runs past the one core it uses ($($saved.cores_busiest))"
         Assert-True ($saved.memory_peak_mb -gt 200 -and $saved.memory_peak_mb -lt 600) "its memory is counted ($($saved.memory_peak_mb) MB)"
         Assert-Equal 12 $saved.app_file.Length 'the build is identified'
         Write-Host ([IO.File]::ReadAllText(@(Get-ChildItem $results -Filter *.csv)[0].FullName))
