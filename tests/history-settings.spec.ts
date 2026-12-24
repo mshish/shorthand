@@ -77,7 +77,10 @@ async function openHistory(page: Page, retention: Retention, entries = 120) {
       };
       stub.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
       stub.__TAURI_INTERNALS__ = {
-        metadata: { currentWindow: { label: "main" }, windows: [] },
+        metadata: {
+          currentWindow: { label: "main" },
+          currentWebview: { windowLabel: "main", label: "main" },
+        },
         plugins: { path: { sep: "/" } },
         convertFileSrc: (path: string) => path,
         transformCallback: () => 0,
@@ -301,7 +304,7 @@ test.describe("history page", () => {
     });
     await limitField(page).fill("5");
     await limitField(page).press("Enter");
-    await expect(page.getByText("nothing was changed")).toBeVisible();
+    await expect(page.getByText("nothing was changed").first()).toBeVisible();
     await expect(limitField(page)).toHaveValue("120");
     expect(await history(page)).toMatchObject({ entries: 120, limit: 120 });
   });
