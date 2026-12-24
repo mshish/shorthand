@@ -2147,7 +2147,12 @@ export type NoticeCode = "TranscriptionFailed" | "PasteFailed" | "PasteBlockedEl
  * Fork: a meeting's notes stopped or never started
  * (`shorthand::google::runner`, `shorthand::notecraft`).
  */
-"NotesFailed"
+"NotesFailed" | 
+/**
+ * Fork: a meeting's transcript is still on the computer although saving is
+ * off (`shorthand::notes_transcript`).
+ */
+"TranscriptKept"
 export type NoticeLevel = 
 /**
  * Nothing came out, or Handy can't do its job.

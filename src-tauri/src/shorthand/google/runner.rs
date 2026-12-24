@@ -24,6 +24,8 @@
 //! When Meeting mode's "Save transcripts" setting is on, core also gets
 //! `--google-transcript` and keeps the transcript in a "Transcript" tab: a
 //! child of the meeting's tab, or a top-level tab in a meeting's own doc.
+//! With saving off for the mode in use, core deletes its transcript file once
+//! the notes are finished. See `notes_transcript.rs`.
 //!
 //! The engine is the `shorthand-notes` binary bundled next to the app (see
 //! `scripts/build-notes-engine.sh`), or whatever `SHORTHAND_NOTES_BIN` names
@@ -43,6 +45,7 @@ use super::rollover::{self, KnownDoc, Plan};
 use super::NotesTarget;
 use crate::notices::{self, Notice, NoticeCode, NoticeSource};
 use crate::shorthand::mode::Mode;
+use crate::shorthand::notes_transcript::{self, TranscriptPlan};
 
 const ENGINE_NAME: &str = "shorthand-notes";
 const NOTES_FOLDER: &str = "google-docs-notes";
@@ -369,7 +372,7 @@ fn capture_args(
     app_exe: &Path,
     agent_args: &[String],
     document: Option<CoreDocument>,
-    save_transcript: bool,
+    transcript: TranscriptPlan,
     mode: Mode,
     guidance_file: Option<&Path>,
 ) -> Vec<String> {
@@ -394,9 +397,7 @@ fn capture_args(
         }
         None => {}
     }
-    if save_transcript {
-        args.push("--google-transcript".into());
-    }
+    transcript.push_args(&mut args, "--google-transcript");
     // One person thinking out loud, not a meeting: core picks the
     // assisted-notes guidance for the agent.
     if mode == Mode::AssistedNotes {
@@ -769,9 +770,7 @@ fn run_meeting(app: &AppHandle, mode: Mode, session: u64) {
                 }),
                 (None, None) => None,
             },
-            // Meeting mode's "Save transcripts" setting: the transcript also
-            // goes in the doc, in a "Transcript" tab.
-            crate::settings::get_settings(app).save_transcripts,
+            TranscriptPlan::new(&crate::settings::get_settings(app), mode),
             mode,
             guidance_file.as_deref(),
         ))
@@ -787,9 +786,14 @@ fn run_meeting(app: &AppHandle, mode: Mode, session: u64) {
     // What the meeting is called once the engine names it; the first name
     // stays the note's file name and the key for the engine's own state.
     let mut shown_title = title.clone();
+    let mut kept_transcript: Option<String> = None;
     if let Some(stderr) = child.stderr.take() {
         for line in BufReader::new(stderr).lines().map_while(Result::ok) {
             log::info!("[shorthand-notes] {line}");
+            if let Some(path) = notes_transcript::kept_path(&line) {
+                kept_transcript = Some(path.to_string());
+                continue;
+            }
             if let Some(name) = notes_title(&line) {
                 shown_title = name.to_string();
                 // Core renames the tab itself; a meeting's own doc is a Drive
@@ -829,9 +833,18 @@ fn run_meeting(app: &AppHandle, mode: Mode, session: u64) {
     }
     match child.wait() {
         Ok(status) if status.success() => {
+            if let Some(path) = &kept_transcript {
+                notes_transcript::report_kept(app, &tail, path);
+            }
             set_last_run(app, LastRun::Finished { title: shown_title })
         }
-        Ok(status) => fail(shown_title, failure_message(&tail, status.code())),
+        Ok(status) => fail(
+            shown_title,
+            notes_transcript::with_kept_transcript(
+                failure_message(&tail, status.code()),
+                kept_transcript.as_deref(),
+            ),
+        ),
         Err(e) => fail(shown_title, format!("Lost track of the notes engine: {e}")),
     }
 }
@@ -878,6 +891,12 @@ async fn create_meeting_doc(
 mod tests {
     use super::*;
     use chrono::TimeZone;
+
+    fn transcript(save: bool) -> TranscriptPlan {
+        let mut settings = crate::settings::get_default_settings();
+        settings.save_transcripts = save;
+        TranscriptPlan::new(&settings, Mode::Meeting)
+    }
 
     #[test]
     fn override_runs_scripts_under_node_and_binaries_directly() {
@@ -967,13 +986,13 @@ mod tests {
             Path::new("/app/shorthand"),
             &["--backend".into(), "cursor".into()],
             None,
-            false,
+            transcript(false),
             Mode::Meeting,
             None,
         );
         let joined = args.join(" ");
         assert!(joined.starts_with("capture --vault /notes --note Meeting.md --enhance"));
-        assert!(joined.contains("--sink google --shorthand"));
+        assert!(joined.contains("--sink google --discard-transcript --shorthand"));
         assert!(joined.contains("--shorthand /app/shorthand --backend cursor"));
         assert!(joined.ends_with("--exit-after-session"));
         assert!(!joined.contains("--google-document"));
@@ -989,7 +1008,7 @@ mod tests {
             Path::new("/app/shorthand"),
             &[],
             None,
-            false,
+            transcript(false),
             Mode::AssistedNotes,
             None,
         );
@@ -1013,13 +1032,13 @@ mod tests {
             Path::new("/app/shorthand"),
             &[],
             Some(CoreDocument::Own("meeting-doc")),
-            false,
+            transcript(false),
             Mode::Meeting,
             None,
         );
-        assert!(args
-            .join(" ")
-            .contains("--sink google --google-document=meeting-doc --shorthand"));
+        assert!(args.join(" ").contains(
+            "--sink google --google-document=meeting-doc --discard-transcript --shorthand"
+        ));
     }
 
     #[test]
@@ -1033,7 +1052,7 @@ mod tests {
                 id: "daily-doc",
                 week: None,
             }),
-            true,
+            transcript(true),
             Mode::Meeting,
             None,
         );
@@ -1056,7 +1075,7 @@ mod tests {
                 id: "weekly-doc",
                 week: Some("Nov 30 – Dec 6"),
             }),
-            false,
+            transcript(false),
             Mode::Meeting,
             None,
         );
@@ -1074,7 +1093,7 @@ mod tests {
             Path::new("/app/shorthand"),
             &[],
             Some(CoreDocument::Own("meeting-doc")),
-            true,
+            transcript(true),
             Mode::Meeting,
             None,
         );
@@ -1096,7 +1115,7 @@ mod tests {
             Path::new("/app/shorthand"),
             &[],
             None,
-            false,
+            transcript(false),
             Mode::Meeting,
             Some(guidance.as_path()),
         );
@@ -1111,7 +1130,7 @@ mod tests {
             Path::new("/app/shorthand"),
             &[],
             None,
-            false,
+            transcript(false),
             Mode::Meeting,
             None,
         );

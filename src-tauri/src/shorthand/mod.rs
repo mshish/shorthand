@@ -12,6 +12,7 @@ pub mod live_type;
 pub mod mode;
 pub mod msix;
 pub mod notecraft;
+mod notes_transcript;
 pub mod obsidian;
 pub mod overlay_error;
 pub mod overlay_fit;

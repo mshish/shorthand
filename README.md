@@ -63,6 +63,7 @@ Audio stays on your computer for transcription. The note-writing AI receives the
 
 - **Meetings:** Recordings and transcripts are not saved by default.
 - **Assisted notes:** Recordings and transcripts are saved by default; you can turn either off under **Modes**.
+- **Unfinished notes:** With transcripts off, notes in Google Docs or NoteCraft still need a transcript file while they are written. Shorthand deletes it when the notes are done, and keeps it, and tells you where, if they fail.
 - **AI sessions:** Local Claude Code and Codex session history is deleted when the capture ends unless you enable the advanced history setting.
 - **Obsidian notes:** The plugin edits only the marked Shorthand section. The rest of the note remains yours.
 

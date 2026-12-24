@@ -33,6 +33,7 @@ use crate::shorthand::continue_notes;
 use crate::shorthand::google::runner::{self as google_runner, LastRun};
 use crate::shorthand::google::NotesTarget;
 use crate::shorthand::mode::Mode;
+use crate::shorthand::notes_transcript::{self, TranscriptPlan};
 
 const NOTES_FOLDER: &str = "notecraft-notes";
 const CLI_NAME: &str = "notecraft-cli";
@@ -209,7 +210,7 @@ struct CaptureOptions<'a> {
     agent_args: &'a [String],
     /// This week's section title, with weekly sections on.
     week: Option<&'a str>,
-    save_transcript: bool,
+    transcript: TranscriptPlan,
     mode: Mode,
     guidance_file: Option<&'a Path>,
 }
@@ -236,11 +237,10 @@ fn capture_args(options: &CaptureOptions) -> Vec<String> {
     if let Some(week) = options.week {
         args.push(format!("--notecraft-week={week}"));
     }
-    // Meeting mode's "Save transcripts" setting: the transcript also goes in
-    // NoteCraft, as a "Transcript" page under the meeting's page.
-    if options.save_transcript {
-        args.push("--notecraft-transcript".into());
-    }
+    // The copy is a "Transcript" page under the meeting's page.
+    options
+        .transcript
+        .push_args(&mut args, "--notecraft-transcript");
     if options.mode == Mode::AssistedNotes {
         args.push("--assisted-notes".into());
     }
@@ -398,7 +398,7 @@ fn run_meeting(app: &AppHandle, mode: Mode, session: u64) {
             notecraft: &settings.notecraft,
             agent_args: &agent_args,
             week: week.as_deref(),
-            save_transcript: settings.save_transcripts,
+            transcript: TranscriptPlan::new(&settings, mode),
             mode,
             guidance_file: guidance_file.as_deref(),
         }))
@@ -414,9 +414,14 @@ fn run_meeting(app: &AppHandle, mode: Mode, session: u64) {
     // Core renames the page itself when the agent names the meeting; the
     // settings page shows the new name.
     let mut shown_title = title.clone();
+    let mut kept_transcript: Option<String> = None;
     if let Some(stderr) = child.stderr.take() {
         for line in BufReader::new(stderr).lines().map_while(Result::ok) {
             log::info!("[shorthand-notes] {line}");
+            if let Some(path) = notes_transcript::kept_path(&line) {
+                kept_transcript = Some(path.to_string());
+                continue;
+            }
             if let Some(name) = google_runner::notes_title(&line) {
                 shown_title = name.to_string();
                 set_last_run(
@@ -435,11 +440,17 @@ fn run_meeting(app: &AppHandle, mode: Mode, session: u64) {
     }
     match child.wait() {
         Ok(status) if status.success() => {
+            if let Some(path) = &kept_transcript {
+                notes_transcript::report_kept(app, &tail, path);
+            }
             set_last_run(app, LastRun::Finished { title: shown_title })
         }
         Ok(status) => fail(
             shown_title,
-            google_runner::failure_message(&tail, status.code()),
+            notes_transcript::with_kept_transcript(
+                google_runner::failure_message(&tail, status.code()),
+                kept_transcript.as_deref(),
+            ),
         ),
         Err(e) => fail(shown_title, format!("Lost track of the notes engine: {e}")),
     }
@@ -449,7 +460,10 @@ fn run_meeting(app: &AppHandle, mode: Mode, session: u64) {
 mod tests {
     use super::*;
 
-    fn args(notecraft: &NoteCraftSettings, save_transcript: bool, mode: Mode) -> Vec<String> {
+    fn args(notecraft: &NoteCraftSettings, save_transcripts: bool, mode: Mode) -> Vec<String> {
+        let mut settings = crate::settings::get_default_settings();
+        settings.save_transcripts = save_transcripts;
+        settings.assisted_notes.enabled = true;
         capture_args(&CaptureOptions {
             folder: Path::new("/data/notecraft-notes"),
             note: "Meeting 2026-12-11 0900.md",
@@ -458,7 +472,7 @@ mod tests {
             notecraft,
             agent_args: &["--backend".into(), "claude".into()],
             week: None,
-            save_transcript,
+            transcript: TranscriptPlan::new(&settings, mode),
             mode,
             guidance_file: None,
         })
@@ -478,6 +492,7 @@ mod tests {
                 "--sink",
                 "notecraft",
                 "--notecraft-cli=/usr/bin/notecraft-cli",
+                "--discard-transcript",
                 "--shorthand",
                 "/Applications/Shorthand.app/Contents/MacOS/shorthand",
                 "--backend",
@@ -517,7 +532,10 @@ mod tests {
             notecraft: &notecraft,
             agent_args: &[],
             week: Some("Dec 21 – Dec 27"),
-            save_transcript: false,
+            transcript: TranscriptPlan::new(
+                &crate::settings::get_default_settings(),
+                Mode::Meeting,
+            ),
             mode: Mode::Meeting,
             guidance_file: None,
         });
