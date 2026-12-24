@@ -1029,6 +1029,7 @@ pub fn run(cli_args: CliArgs) {
             notices::dismiss_notice,
             notices::dismiss_overlay_notice,
             shorthand::overlay_fit::fit_overlay,
+            shorthand::history_retention::count_history_entries_to_delete,
         ])
         .events(collect_events![
             managers::history::HistoryUpdatePayload,

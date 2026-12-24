@@ -8,6 +8,7 @@ pub mod continue_notes;
 pub mod credentials;
 pub mod dictation;
 pub mod google;
+pub mod history_retention;
 pub mod live_type;
 pub mod mode;
 pub mod msix;

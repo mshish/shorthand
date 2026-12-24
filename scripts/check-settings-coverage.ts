@@ -66,6 +66,7 @@ const SETTINGS_COMPONENT_DIRS = [
   join(SRC, "shorthand/settings"),
   join(SRC, "shorthand/dictation"),
   join(SRC, "shorthand/notes"),
+  join(SRC, "shorthand/history"),
   join(SRC, "shorthand/assisted-notes"),
 ];
 
@@ -107,6 +108,12 @@ const ALLOWED_UNREACHABLE: Record<string, string> = {
   // bound to the same shared field.
   "components/settings/ShowOverlay.tsx":
     "superseded by ui/OverlayRows, which splits style from the shared position",
+
+  // One choice over the same two settings, which asks before it deletes.
+  "components/settings/HistoryLimit.tsx":
+    "superseded by shorthand/history/HistoryRetentionRows",
+  "components/settings/RecordingRetentionPeriod.tsx":
+    "superseded by shorthand/history/HistoryRetentionRows",
 
   // Renders both overlay rows together; the fork needs them in two sections, so
   // ui/OverlayRows supplies them separately. Kept because it is the surface the

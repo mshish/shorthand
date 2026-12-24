@@ -1505,6 +1505,18 @@ async dismissOverlayNotice() : Promise<void> {
  */
 async fitOverlay(width: number, height: number) : Promise<void> {
     await TAURI_INVOKE("fit_overlay", { width, height });
+},
+/**
+ * How many history entries these settings would delete if applied now.
+ * Deletes nothing.
+ */
+async countHistoryEntriesToDelete(period: string, limit: number) : Promise<Result<number, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("count_history_entries_to_delete", { period, limit }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
