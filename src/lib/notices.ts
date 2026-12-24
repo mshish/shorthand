@@ -81,6 +81,10 @@ const NOTICE_DISPLAY: Record<NoticeCode, NoticeDisplay> = {
   NotesFailed: {
     title: "errors.notesFailedTitle",
   },
+  // Fork: the detail says why, and where the file is.
+  TranscriptKept: {
+    title: "errors.transcriptKeptTitle",
+  },
   FilePostProcessFailed: {
     title: "errors.filePostProcessFailedTitle",
     explanation: (t) => t("errors.filePostProcessFailed"),
