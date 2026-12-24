@@ -69,6 +69,9 @@ pub enum NoticeCode {
     /// Fork: a meeting's notes stopped or never started
     /// (`shorthand::google::runner`, `shorthand::notecraft`).
     NotesFailed,
+    /// Fork: a meeting's transcript is still on the computer although saving is
+    /// off (`shorthand::notes_transcript`).
+    TranscriptKept,
 }
 
 impl NoticeCode {
@@ -91,7 +94,8 @@ impl NoticeCode {
             | Self::FilePostProcessFailed
             | Self::AlreadyTakingNotes
             | Self::OwnWordsMissing
-            | Self::OthersWordsMissing => NoticeLevel::Warning,
+            | Self::OthersWordsMissing
+            | Self::TranscriptKept => NoticeLevel::Warning,
         }
     }
 
@@ -116,6 +120,7 @@ impl NoticeCode {
             Self::OwnWordsMissing => &strings.own_words_missing_title,
             Self::OthersWordsMissing => &strings.others_words_missing_title,
             Self::NotesFailed => &strings.notes_failed_title,
+            Self::TranscriptKept => &strings.transcript_kept_title,
         }
     }
 }

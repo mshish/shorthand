@@ -9,6 +9,7 @@
   "errors.ownWordsMissing": "Your microphone couldn't be fully transcribed, so this transcript may be missing some of what you said.",
   "errors.ownWordsMissingTitle": "Your words may be missing",
   "errors.retryTranscriptionFailedTitle": "Transcribing again failed",
+  "errors.transcriptKeptTitle": "The transcript was kept",
   "onboarding.demo.shorthandContinue": "Continue",
   "onboarding.demo.shorthandHold": "<0>Open your note.</0> <1>Hold your shortcut and talk.</1> <2>Let go, and Shorthand adds what you said to your note.</2>",
   "onboarding.demo.shorthandTap": "<0>Open your note.</0> <1>Tap your shortcut and talk.</1> <2>Tap again, and Shorthand adds what you said to your note.</2>",
@@ -376,5 +377,6 @@
   "tray.startAssistedNotes": "Start assisted notes",
   "tray.startDictation": "Start dictation",
   "tray.startMeeting": "Start meeting",
-  "tray.stop": "Stop"
+  "tray.stop": "Stop",
+  "tray.transcriptKeptTitle": "The transcript was kept"
 }
