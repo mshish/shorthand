@@ -1,0 +1,28 @@
+name: "Performance recorder"
+
+# scripts/perf/ reads Windows process and graphics counters, so only a Windows
+# runner can show that it works. Both PowerShells, because Windows ships 5.1
+# and developers often have 7.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "scripts/perf/**"
+      - ".github/workflows/perf-recorder.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Windows PowerShell 5.1
+        shell: powershell
+        run: ./scripts/perf/record-performance.tests.ps1
+      - name: PowerShell 7
+        shell: pwsh
+        run: ./scripts/perf/record-performance.tests.ps1
