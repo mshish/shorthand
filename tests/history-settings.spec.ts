@@ -66,6 +66,7 @@ async function openHistory(page: Page, retention: Retention, entries = 120) {
         period: settings.recording_retention_period,
       });
       stub.__failCount = false;
+      stub.__countDelay = 0;
       stub.__TAURI_OS_PLUGIN_INTERNALS__ = {
         platform: "linux",
         os_type: "linux",
@@ -125,6 +126,11 @@ async function openHistory(page: Page, retention: Retention, entries = 120) {
             }
             case "count_history_entries_to_delete":
               if (stub.__failCount) throw "database is locked";
+              if (stub.__countDelay) {
+                await new Promise((done) =>
+                  setTimeout(done, stub.__countDelay as number),
+                );
+              }
               return (
                 entries.length -
                 kept(args.period as string, args.limit as number).length
@@ -254,8 +260,14 @@ test.describe("history page", () => {
   test("leaving for the list mid-change still asks", async ({ page }) => {
     await openHistory(page, { period: "preserve_limit", limit: 120 });
     await openSettingsTab(page);
+    // Slow enough for the click to switch tabs first. A quicker answer opens
+    // the dialog mid-click, and the page stays on Settings.
+    await page.evaluate(() => {
+      (window as unknown as { __countDelay: number }).__countDelay = 500;
+    });
     await limitField(page).fill("12");
     await page.getByRole("tab", { name: "History" }).click();
+    await expect(page.getByText("Entry number 108:")).toHaveCount(1);
     await expect(dialog(page)).toContainText("Delete 108 history entries?");
     expect(await history(page)).toMatchObject({ entries: 120, limit: 120 });
     // The list is already on screen, so it has to drop what was deleted.
