@@ -468,7 +468,7 @@ function Get-SummaryText($Summary) {
     if ($Summary.behind_readings -eq 0) {
         $lines += '  Note: no live readings. Check that the model transcribes live and that Log Level is Debug.'
     }
-    if ($Summary.on_battery) { $lines += '  Note: on battery, which slows many laptops down.' }
+    if ($Summary['on_battery']) { $lines += '  Note: on battery, which slows many laptops down.' }
     if ($Summary.cores_other_programs_average -gt 1) { $lines += '  Note: other programs were busy, so treat this as a rough figure.' }
     return $lines
 }
