@@ -1,0 +1,26 @@
+name: "Check worker priority (temporary)"
+on:
+  push:
+    branches: ["check/worker-priority"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - shell: bash
+        run: |
+          src=src-tauri/src/engine_supervisor/supervisor.rs
+          mkdir -p "$RUNNER_TEMP/c/src"; cd "$RUNNER_TEMP/c"
+          printf '[package]\nname="c"\nversion="0.0.0"\nedition="2021"\n[dependencies]\nwindows={version="=0.61.3",features=["Win32_Foundation","Win32_System_Threading"]}\n' > Cargo.toml
+          s="$GITHUB_WORKSPACE/$src"
+          { echo '#![allow(dead_code)]'; echo 'use std::process::{Command as ProcessCommand, Stdio};'
+            sed -n '/^fn set_creation_flags/,/^}/p' "$s"
+            echo '#[cfg(test)] mod t { use super::*; #[test]'
+            sed -n '/^    fn workers_run_above_normal_priority/,/^    }/p' "$s"; echo '}'; } > src/lib.rs
+          cat src/lib.rs
+          echo "== with the fix"; cargo test 2>&1 | tail -15; test "${PIPESTATUS[0]}" = 0
+          echo "== without it"; sed -i 's/(CREATE_NO_WINDOW | ABOVE_NORMAL_PRIORITY_CLASS).0/CREATE_NO_WINDOW.0/' src/lib.rs
+          if cargo test 2>&1 | tee out.txt; then echo "passed without the fix"; exit 1; fi; grep "left:" -A1 out.txt
