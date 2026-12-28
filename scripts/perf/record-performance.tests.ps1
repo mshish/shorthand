@@ -138,6 +138,7 @@ $empty = Get-Summary $meetings[0] @() ([ordered]@{}) 'old'
 Assert-Equal $null $empty.cores_average 'no readings stays empty, not zero'
 Assert-True ((Get-SummaryText $summary) -match 'parakeet-unified') 'the summary names the model'
 
+Assert-True ((Get-SummaryText $empty) -match 'parakeet-unified') 'a summary without the PC details still prints'
 $faster = Get-Summary $meetings[0] $rows ([ordered]@{ on_battery = $false }) 'new'
 $faster.speed_times_real_time = 6.0; $faster.cores_average = 1.7
 [IO.File]::WriteAllText((Join-Path $folder 'a.json'), (ConvertTo-Json $summary))
