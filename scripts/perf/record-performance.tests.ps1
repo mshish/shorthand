@@ -124,6 +124,12 @@ Assert-Equal 1 $cores.other 'a reused process id counts from zero, and idle and 
 Assert-Equal 1100 (Get-MemoryUsed $after $parts).engine 'engine memory'
 Assert-Equal 1234 (Get-InstanceProcessId 'pid_1234_luid_0x0_0x1_phys_0_eng_3_engtype_Compute_0') 'graphics counters name their process'
 
+$file = Join-Path $folder 'abc.txt'
+[IO.File]::WriteAllText($file, 'abc')
+Assert-Equal 'ba7816bf8f01' (Get-ShortHash $file) 'a build is identified by the start of its SHA-256'
+$gone = [pscustomobject]@{ Name = 'shorthand.exe'; ExecutablePath = (Join-Path $folder 'gone.exe') }
+Assert-Equal '' (Get-Setup @($gone) 'shorthand').app_file 'a build that cannot be read is left blank'
+
 # --- summaries and comparisons ---
 $rows = @(
     @{ cores_engine = 2.0; cores_app = 0.2; cores_window = 0.2; cores_helper = 0.0; cores_other = 0.5; memory_engine_mb = 1100; memory_app_mb = 100; memory_window_mb = 200; gpu_percent = $null; gpu_memory_mb = $null },
@@ -138,6 +144,7 @@ $empty = Get-Summary $meetings[0] @() ([ordered]@{}) 'old'
 Assert-Equal $null $empty.cores_average 'no readings stays empty, not zero'
 Assert-True ((Get-SummaryText $summary) -match 'parakeet-unified') 'the summary names the model'
 
+Assert-True ((Get-SummaryText $empty) -match 'parakeet-unified') 'a summary without the PC details still prints'
 $faster = Get-Summary $meetings[0] $rows ([ordered]@{ on_battery = $false }) 'new'
 $faster.speed_times_real_time = 6.0; $faster.cores_average = 1.7
 [IO.File]::WriteAllText((Join-Path $folder 'a.json'), (ConvertTo-Json $summary))

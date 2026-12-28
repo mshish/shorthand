@@ -26,3 +26,10 @@ jobs:
       - name: PowerShell 7
         shell: pwsh
         run: ./scripts/perf/record-performance.tests.ps1
+      # cmd passes PowerShell 7's module path on to 5.1, as a terminal or an
+      # agent running in 7 can. 5.1 then finds modules that it can't load.
+      - name: Windows PowerShell 5.1, started from PowerShell 7
+        shell: pwsh
+        run: |
+          cmd /c "powershell -NoProfile -ExecutionPolicy Bypass -File scripts\perf\record-performance.tests.ps1"
+          exit $LASTEXITCODE
