@@ -121,8 +121,8 @@ function New-LogReader([string]$Path, [switch]$FromStart) {
 }
 
 # The complete lines added since the last call. The file is opened only for
-# the read and shared for deletion, because Shorthand deletes and restarts its
-# log whenever it passes 500 KB.
+# the read and shared for deletion, because Shorthand renames its log and
+# starts a new one whenever it passes 500 KB.
 function Read-NewLogLines($Reader) {
     $lines = @()
     try {

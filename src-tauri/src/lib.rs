@@ -1064,7 +1064,9 @@ pub fn run(cli_args: CliArgs) {
             LogBuilder::new()
                 .level(log::LevelFilter::Trace) // Set to most verbose level globally
                 .max_file_size(500_000)
-                .rotation_strategy(RotationStrategy::KeepOne)
+                // The full log before this one is kept: a day's work can fill a log,
+                // and starting over would lose what led up to a problem.
+                .rotation_strategy(RotationStrategy::KeepSome(1))
                 .clear_targets()
                 .targets([
                     // Console output respects RUST_LOG environment variable. In
