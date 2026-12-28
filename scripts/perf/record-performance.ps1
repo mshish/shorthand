@@ -368,6 +368,17 @@ function Get-GpuUsed($Before, $After, $Parts) {
     return @{ Percent = $percent; Megabytes = $megabytes }
 }
 
+# Not Get-FileHash: Windows PowerShell started from PowerShell 7 inherits its
+# module path and can't load that command.
+function Get-ShortHash([string]$Path) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $stream = [IO.File]::OpenRead($Path)
+    try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').Substring(0, 12).ToLowerInvariant() }
+    finally { $stream.Dispose(); $sha.Dispose() }
+}
+
+# What the recording ran on. Every part is optional: a detail that can't be
+# read stays empty and never ends a recording.
 function Get-Setup([object[]]$Table, [string]$Name) {
     $setup = [ordered]@{ app_version = ''; app_file = ''; processor = ''; processor_threads = 0; graphics = ''; on_battery = $null }
     $setup.processor_threads = [Environment]::ProcessorCount
@@ -378,15 +389,16 @@ function Get-Setup([object[]]$Table, [string]$Name) {
         if ($battery.Count -gt 0) { $setup.on_battery = ($battery[0].BatteryStatus -eq 1) }
     }
     catch { Write-Verbose "Could not read this PC's details: $_" }
-    $app = @($Table | Where-Object { $_.Name -eq "$Name.exe" -and $_.ExecutablePath })
-    if ($app.Count -gt 0) {
-        $file = Get-Item -LiteralPath $app[0].ExecutablePath -ErrorAction SilentlyContinue
-        if ($file) {
+    try {
+        $app = @($Table | Where-Object { $_.Name -eq "$Name.exe" -and $_.ExecutablePath })
+        if ($app.Count -gt 0) {
+            $file = Get-Item -LiteralPath $app[0].ExecutablePath
             $setup.app_version = "$($file.VersionInfo.FileVersion)"
             # Two test builds can share a version, so the file tells them apart.
-            $setup.app_file = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.Substring(0, 12).ToLowerInvariant()
+            $setup.app_file = Get-ShortHash $file.FullName
         }
     }
+    catch { Write-Verbose "Could not identify this build: $_" }
     return $setup
 }
 
