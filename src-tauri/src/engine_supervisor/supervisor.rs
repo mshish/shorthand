@@ -1227,11 +1227,7 @@ impl Worker {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            command.creation_flags(CREATE_NO_WINDOW);
-        }
+        set_creation_flags(&mut command);
         let mut child = command.spawn()?;
         let pid = child.id();
         let stdin = child.stdin.take().expect("stdin is piped");
@@ -1410,6 +1406,18 @@ impl Drop for Worker {
     }
 }
 
+/// No console window, and a priority above other programs' background work.
+/// transcribe.cpp shares each decode step between up to eight threads that
+/// wait for one another, on the GPU backends too. When other programs keep
+/// every core busy, one waiting thread holds up the rest, and a dictation
+/// that takes a second takes most of a minute.
+#[cfg(windows)]
+fn set_creation_flags(command: &mut ProcessCommand) {
+    use std::os::windows::process::CommandExt;
+    use windows::Win32::System::Threading::{ABOVE_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW};
+    command.creation_flags((CREATE_NO_WINDOW | ABOVE_NORMAL_PRIORITY_CLASS).0);
+}
+
 /// Wait up to `timeout` for `child` to exit. `None` if it is still running
 /// (or its status can't be read).
 fn wait_exit(child: &mut Child, timeout: Duration) -> Option<ExitStatus> {
@@ -1549,6 +1557,27 @@ fn forward_worker_log(line: &str) {
 #[cfg(test)]
 mod unit_tests {
     use super::*;
+
+    /// A worker at normal priority starves behind a build that keeps every
+    /// core busy, and dictation looks stuck.
+    #[cfg(windows)]
+    #[test]
+    fn workers_run_above_normal_priority() {
+        use std::os::windows::io::AsRawHandle;
+        use windows::Win32::Foundation::HANDLE;
+        use windows::Win32::System::Threading::{GetPriorityClass, ABOVE_NORMAL_PRIORITY_CLASS};
+
+        // Waits on its stdin, so it is alive while its priority is read.
+        let mut command = ProcessCommand::new("cmd");
+        command.args(["/c", "pause"]).stdin(Stdio::piped());
+        set_creation_flags(&mut command);
+        let mut child = command.spawn().unwrap();
+        // SAFETY: the handle stays open until `child` is dropped.
+        let priority = unsafe { GetPriorityClass(HANDLE(child.as_raw_handle())) };
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(priority, ABOVE_NORMAL_PRIORITY_CLASS.0);
+    }
 
     #[test]
     fn deadlines_scale_with_the_audio_above_a_floor() {

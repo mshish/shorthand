@@ -1272,16 +1272,15 @@ impl ShortcutAction for TranscribeAction {
                         &ah,
                         transcription_result.is_ok(),
                     );
-                    if let Err(err) = &transcription_result {
+                    if let Some(reason) = transcription_result
+                        .as_ref()
+                        .err()
+                        .and_then(crate::shorthand::telemetry::transcription_failure)
+                    {
                         // A fixed reason code, never the message: the
                         // engine's text is not reviewed for what it might
                         // carry, unlike the other capture points' kinds.
-                        crate::shorthand::telemetry::report_error(
-                            "transcription",
-                            Some(crate::shorthand::telemetry::transcription_reason(
-                                &err.to_string(),
-                            )),
-                        );
+                        crate::shorthand::telemetry::report_error("transcription", Some(reason));
                     }
 
                     // Await WAV save and verify (only when save_recordings is on)
