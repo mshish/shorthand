@@ -373,6 +373,16 @@ pub fn report_error(kind: &'static str, detail: Option<&str>) {
     );
 }
 
+/// The reason code a failed transcription is reported with. `None` for a
+/// cancel: that is the user's choice, not a failure.
+pub fn transcription_failure(err: &anyhow::Error) -> Option<&'static str> {
+    use crate::engine_supervisor::EngineError;
+    match err.downcast_ref::<EngineError>() {
+        Some(EngineError::Cancelled) => None,
+        _ => Some(transcription_reason(&err.to_string())),
+    }
+}
+
 /// Maps a transcription-engine error's `Display` text to a fixed reason
 /// code. `actions.rs` passes this, never the raw message, to `report_error`:
 /// the engine's text can vary and is not reviewed for what it might carry,
@@ -587,6 +597,23 @@ mod tests {
             "model_not_loaded"
         );
         assert_eq!(transcription_reason("something else entirely"), "other");
+    }
+
+    #[test]
+    fn a_cancelled_transcription_is_not_reported_as_a_failure() {
+        use crate::engine_supervisor::EngineError;
+
+        assert_eq!(transcription_failure(&EngineError::Cancelled.into()), None);
+        assert_eq!(
+            transcription_failure(&anyhow::anyhow!(
+                "transcribe-cpp transcription failed: transcription worker did not respond within 60s"
+            )),
+            Some("engine_error")
+        );
+        assert_eq!(
+            transcription_failure(&EngineError::Failed("something else".into()).into()),
+            Some("other")
+        );
     }
 
     #[test]
