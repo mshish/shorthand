@@ -754,9 +754,14 @@ impl AudioRecordingManager {
             last_input_silent: Arc::new(AtomicBool::new(false)),
         };
 
-        // Always-on?  Open immediately.
+        // Always-on?  Open immediately. Without a microphone (a PC with none
+        // plugged in, a remote desktop session, a login before the audio
+        // service is up) this fails, and the app must still start: the next
+        // recording opens the stream again, and tells the user if it can't.
         if matches!(mode, MicrophoneMode::AlwaysOn) {
-            manager.start_microphone_stream()?;
+            if let Err(err) = manager.start_microphone_stream() {
+                warn!("Could not open the always-on microphone at launch: {err}");
+            }
         }
 
         Ok(manager)
