@@ -14,6 +14,8 @@ The rest is deliberately not imported — open it only when the work calls for i
   running the CI workflows locally with `act`.
 - `SIGNING_AND_UPDATES.md` — before anything touching release signing or the
   updater.
+- `src-tauri/msix/README.md` — before building the Microsoft Store package or
+  publishing an update to the Store.
 - `BRANDING.md` — before renaming, or when a change touches user-visible naming
   inherited from upstream Handy.
 - `TELEMETRY.md` — before touching `src-tauri/src/shorthand/telemetry.rs`,
