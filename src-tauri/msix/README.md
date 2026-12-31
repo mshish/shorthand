@@ -38,16 +38,17 @@ versions keep increasing. The workflow's `version` input overrides it.
 ## Publishing an update to the Store
 
 The Store product is
-[Shorthand AI Note Taker](https://apps.microsoft.com/detail/9PKLH77FMBN1). The
-steps were checked against Microsoft's documentation on Dec 31, 2026, not
-against Partner Center itself. Where a button has another name, go by the
-section names.
+[Shorthand AI Note Taker](https://apps.microsoft.com/detail/9PKLH77FMBN1), Store
+ID `9PKLH77FMBN1`. These steps come from the submission made on Dec 8, 2026,
+which changed only the listing. Uploading a package (step 4) wasn't part of it,
+so that step follows Microsoft's documentation as of Dec 31, 2026. Correct its
+wording here the first time someone does it.
 
-### 1. Publish the GitHub release first
+### 1. Publish the GitHub release
 
-`package.ps1` downloads the MSIs from a **published** `shorthand-vX.Y.Z`
-release. It can't see a draft's files by tag. The Windows x64 and arm64 MSIs
-have to be on it; the Mac and Linux files don't matter here.
+`package.ps1` downloads the x64 and arm64 MSIs from a **published**
+`shorthand-vX.Y.Z` release, so a draft isn't enough. The Mac and Linux files
+don't matter here.
 
 ### 2. Build the package
 
@@ -57,62 +58,75 @@ gh run list -R mshish/shorthand -w msix.yml -L 1        # the run's id
 gh run download <run id> -R mshish/shorthand -n shorthand-msix -D msix
 ```
 
-Before uploading, open the run's **Package** step and check:
+In the run's **Package** step, check that all four `MSIX_*` values are filled in
+(an empty one means a placeholder, which the Store rejects), and that the
+version on the `Packaging ...` line is higher than the one in the Store.
 
-- `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER`, `MSIX_PUBLISHER_DISPLAY_NAME` and
-  `MSIX_DISPLAY_NAME` are all filled in. An empty one means a placeholder, which
-  Partner Center rejects.
-- The `Packaging shorthand-vX.Y.Z as ...` line shows the version you expect,
-  and it is higher than the one in the Store. Customers only get an update with
-  a higher version.
+### 3. Open a submission
 
-### 3. Create the submission
+1. Sign in to [Partner Center](https://partner.microsoft.com/dashboard) with the
+   account that owns the Shorthand product. With another account there is no
+   Apps and games workspace, and the product isn't visible.
+2. Go to **Apps and games > Shorthand AI Note Taker**.
+3. Choose **Start update**. The new submission starts as a copy of the last one.
+   If a draft already exists, open it instead.
 
-In [Partner Center](https://partner.microsoft.com/dashboard), open **Shorthand
-AI Note Taker** and choose **Start update** in the **Product release** section
-(Microsoft's FAQ calls the same button **Update**). The new submission starts as
-a copy of the last one, so only these pages need work:
+### 4. Packages
 
-1. **Packages:** upload `Shorthand_<version>.msixbundle`. It holds both
-   architectures, so leave out the two `.msix` files. Wait until it reads
-   **Validated**. If Partner Center then calls the older package redundant,
-   remove the older one. Leave **Device family availability** as it is.
-2. **Packages > gradual rollout** (optional): **Roll out update gradually after
-   this submission is published** sends the update to a percentage of customers
-   first. Leave **Make this update mandatory** off: it needs Store update calls
-   that the app doesn't make.
-3. **Store listings > English (United States):** replace **What's new in this
-   version** (1,500 characters, plain text). It keeps the last release's text
-   otherwise. Update **Description** and **Screenshots** if the release changed
-   what they show.
-4. **Submission options > Notes for certification:** say what changed and how to
-   test the app without an account. The notes carry over, so replace old ones.
-   `runFullTrust` was approved with the first submission and normally isn't
-   reviewed again. A newly declared restricted capability is: say here why the
-   app needs it.
-5. **Submission options > Publishing hold options:** keep **Publish this
-   submission as soon as it passes certification**, or choose **Don't publish
-   this submission until I select Publish now** to pick the moment.
+1. Upload `Shorthand_<version>.msixbundle` and wait until it reads
+   **Validated**. It holds both architectures, so leave out the two `.msix`
+   files.
+2. Remove the previous bundle (**Remove**, under its details), so only the new
+   one ships.
+3. Leave **Device family availability** as it is, and **Make this update
+   mandatory** off: it needs Store update calls that the app doesn't make.
+   **Roll out update gradually after this submission is published** is optional
+   and sends the update to a percentage of customers first.
+4. Choose **Save**.
 
-Pricing and availability, Properties, and Age ratings carry over. Revisit
-**Properties** if what the app sends or stores changed (the privacy policy
-answer), and **Age ratings** if the app's content did.
+If the upload is rejected, the usual cause is that the package doesn't match
+**Product management > Product identity**. See
+[If something goes wrong](#if-something-goes-wrong).
 
-### 4. Submit and check
+### 5. Store listings > English (United States)
 
-Choose **Submit for certification**. Certification takes up to three business
-days, and the listing updates about 15 minutes after it passes. Microsoft
-emails the account when the submission is processed, or when it fails, with the
-reason.
+Replace **What's new in this version** (1,500 characters, plain text), or the
+last release's text stays. Change the description, short description, product
+features, or screenshots only if the release made them wrong. Choose **Save**.
 
-Then install or update from the Store on a PC and check the version under
-Settings > Apps > Installed apps (`1.14.0.0` for 0.14.0).
+### 6. Leave the rest unless something changed
+
+- **Properties:** "This product allows users to make purchases, but does not use
+  the Microsoft Store commerce system" stays **unticked**. Revisit the privacy
+  answers if the app starts sending or storing something new.
+- **Pricing and availability** and **Age ratings** stay "Unchanged".
+- **Submission options:** normally "Unchanged". The certification notes carry
+  over from the last submission. `runFullTrust` doesn't need explaining again,
+  but a newly declared restricted capability does, under **Notes for
+  certification**. To pick the moment it goes live, choose **Don't publish this
+  submission until I select Publish now**.
+
+### 7. Submit and check
+
+Every section on the overview should read Updated, Unchanged, or Complete. Then
+choose **Submit for certification**. The button can look greyed out until the
+page finishes loading, so reload once before treating that as a problem.
+
+Certification takes up to three business days, and the listing updates about 15
+minutes after it passes. Microsoft emails the account either way. The Store
+signs the package and updates installed copies itself.
+
+Then update from the Store on a PC and check the version in Windows Settings,
+under Installed apps: 0.14.0 shows as `1.14.0.0`.
 
 ### If something goes wrong
 
-- **Wrong display name:** "uses a display name that you have not reserved" means
-  `MSIX_DISPLAY_NAME` isn't one of the product's reserved names. Fix the
-  variable and run the workflow again.
+- **Identity doesn't match:** compare the four `MSIX_*` repository variables with
+  Product identity, character by character, fix them, and run the workflow
+  again.
+- **"Uses a display name that you have not reserved":** `MSIX_DISPLAY_NAME` isn't
+  one of the product's reserved names. It is set to `Shorthand AI Note Taker`,
+  the name the Store shows.
 - **Failed certification:** the report names the test or policy. Fix it and
   submit again. If the app itself has to change, cut a patch release and package
   that, so the Store version keeps matching the release.
