@@ -1,0 +1,55 @@
+name: "Sentry release"
+
+# Records an already published release in Sentry, with its commits, for when
+# release.yml's sentry-release job was skipped. That job waits for every
+# platform, so one Mac build that never gets a runner skips it, and re-running
+# it would also rebuild the platform that release-backfill.yml has since added.
+# This builds nothing and leaves the GitHub release alone.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to record (e.g. shorthand-v0.14.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  sentry-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout the release
+        uses: actions/checkout@v5
+        with:
+          # The tag, not main: Sentry takes the commits up to what is checked out.
+          ref: refs/tags/${{ inputs.tag }}
+          # set_commits needs the history back to the previous release.
+          fetch-depth: 0
+
+      - name: Get version from tauri.conf.json
+        id: get-version
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          VERSION=$(grep -o '"version": "[^"]*"' src-tauri/tauri.conf.json | cut -d'"' -f4)
+          if [ "$TAG" != "shorthand-v$VERSION" ]; then
+            echo "::error::$TAG holds version $VERSION"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      # The same step as release.yml's sentry-release job, which explains the
+      # release name and ignore_missing.
+      - name: Create Sentry release
+        uses: getsentry/action-release@v3
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: shorthand-f4
+          SENTRY_PROJECT: shorthand-app
+        with:
+          release: shorthand@${{ steps.get-version.outputs.version }}
+          ignore_missing: true
