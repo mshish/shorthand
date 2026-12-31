@@ -41,6 +41,10 @@ jobs:
             exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          PREVIOUS=$(git describe --tags --abbrev=0 --match 'shorthand-v*' HEAD^)
+          echo "Commits since $PREVIOUS: $(git rev-list --count "$PREVIOUS"..HEAD)"
+          echo "previous-commit=$(git rev-parse "$PREVIOUS^{commit}")" >> "$GITHUB_OUTPUT"
 
       # The same step as release.yml's sentry-release job, which explains the
       # release name and ignore_missing.
@@ -50,6 +54,10 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: shorthand-f4
           SENTRY_PROJECT: shorthand-app
+          SENTRY_LOG_LEVEL: debug
         with:
           release: shorthand@${{ steps.get-version.outputs.version }}
-          ignore_missing: true
+          set_commits: manual
+          repo: ${{ github.repository }}
+          commit: ${{ steps.get-version.outputs.commit }}
+          previous_commit: ${{ steps.get-version.outputs.previous-commit }}
