@@ -127,7 +127,11 @@ jobs:
       # needs (shorthand-core#17).
       # 0.27.0 adds --sink notecraft and its --notecraft-* flags, which the
       # NoteCraft notes target needs.
-      notes-engine-ref: ${{ inputs.notes-engine-ref || '0.27.0' }}
+      # 0.28.0 adds --discard-transcript, which deletes a meeting's transcript
+      # file when saving transcripts is off (shorthand-core#25). Pinned by
+      # commit (shorthand-core#26, version 0.28.0), which can't move as a tag
+      # can; use the tag or a commit, and keep main-build.yml on the same one.
+      notes-engine-ref: ${{ inputs.notes-engine-ref || '456c12c35e56c6af987f7c5feb800562e56312e9' }}
     secrets: inherit
 
   # Tells Sentry which commits each release contains. Without it a Sentry issue
